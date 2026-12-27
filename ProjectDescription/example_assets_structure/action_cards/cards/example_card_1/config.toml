@@ -1,0 +1,14 @@
+[Required]
+title="Blitz"
+description="<move> by 1 tile and gain 1 <ap>. gets <destroyed> after use."
+tier=3
+ilustration = "./ilustration.png"
+accent= "#e74c3c"
+[Play]
+ap=1
+move = 3
+destroy_itself=true
+food=-2
+
+[Buy]
+food=-2

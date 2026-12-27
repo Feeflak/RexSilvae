@@ -1,0 +1,15 @@
+[Required]
+title="Super Blitz(that's so dumb)"
+description="<move> by 3 tiles and gain 2 <ap> but <discard> 2 cards. gets <destroyed> after use."
+tier=3
+ilustration = "./ilustration.png"
+accent= "#e74c3c"
+[Play]
+ap=2
+move = 3
+destroy_itself=true
+food=-2
+discard=2
+
+[Buy]
+food=-5

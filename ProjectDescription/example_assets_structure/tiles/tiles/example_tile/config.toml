@@ -1,0 +1,11 @@
+[Required]
+title="Name"
+Ring=[2,1]
+ilustration = "./ilustration.png"
+[Neutrals]
+Small=5
+Medium = 1
+
+[Nodes]
+big_food = 1
+small_metal = 1
