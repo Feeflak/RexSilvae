@@ -15,7 +15,7 @@ I prefer to split assets into many subfolders- look at ./example_assets_structur
 
 # UI
 
-The goal of ui is to be clean and intuitive and the less buttons there are to use something the better and it should be designed around illustrations, it should be touchscreen friendly.  
+The goal of ui is to be clean and intuitive and it should be designed around illustrations, it should be touchscreen friendly.  
 All clickable elements should be highlited and if there are only some things that are valid clicks they should be flashing(for example a subtle border around them) e.g. after selecting a movement card you can only click on your armies, and after that you can only click tiles that are explored and x tiles away.  
 you move your cammera by zoomimg and holding leftclick and moving your cursor. 
 The game will be split into some main views: 
@@ -25,6 +25,11 @@ The game will be split into some main views:
 - Army view- There you have plates with armies and unit cards that that create them, all armies are publicly visible and all armies of one player are in one column and armies of are other players and neutrals are on the next rows.  
 - Market - this is were you can buy unit, building, and action cards.
 - Combat - Cards and Materials ui gets hidden. also this is the only view you can't acces within the Overview, you automatically move over to it during combat. on the right there should  be a que with armies standing on plaits(they are the same plaits as the ones from the army view) that display units( and their current hp) and the supplies of the whole army. and on the left you throw a bunch of dices to apply damage onto enemies. additionaly next to each of the armies in a que you place cards that have written the strategy and the index of the army in the que to apply the strategy onto.
+
+Add UI with information with your income and materials in storage(<MaterialIcon>25+10)- AP, Food, Wood, Metal, Steel, Cards Draw per turn.  
+
+
+Make a system for displaying quick notifications(a small round window coming from the top of your screen), use it for displaying things like- you are the last player to move, enemy units on your territory, this action is invalid- <Explanation>, error- <reason>.
 
 # map
 
@@ -52,9 +57,16 @@ Some cards need to acces certain view e.g. to move armies you need to go to the 
 each fraction should have a unique set of starting cards that will influence their gameplay.
 
 Cards should cost action points but also other resources to play. 
-There should be a scarsity of resources, especially steal and metal.
+There should be a scarsity of resources, especially steel and metal.
 
 you can buy new action cards and get them from exploration events.
+
+The cards should sitt at the bottom of the screen in a sofrt of hand fan shape but they should be slightly hidden normally and when you tap on them first or just move your mouse over them they should move up and when you move your mouse over a card it should move up over other cards to make it better visible when you have many cards on your hand. 
+The cards that stay off your hand(don't get discarded) should have some separation from the hand. 
+after the end of a round add a animation that moves your screen to the deck view and you put your hand on the discard pile and draw new cards one by one.
+
+After you buy a card from market add an animation of taking it from the market and placing it in your discard pile or building it or adding to your army.
+
 
 There should be cards that:
 - give you a set of random cards at a certain level based on the booster cost.
@@ -67,7 +79,7 @@ There should be cards that:
 - explore new territory.
 - draw more cards.
 - move units.
-- convert some materials into other.
+- convert some materials into other or combine to get stronger ones.
 - add units into an army.
 
 # Exploration
@@ -89,7 +101,7 @@ Additionally you are vornurable to attacks of other players.
 # Economy
 
 Almost every card requiers resources to play, also you need them to recrout new units or buy new cards to create a powerfull engine pulling your country.
-there are materials: action points, wood, food, metal, steel. 
+there are materials: action points, wood, food, metal, steel, salt. 
 You get base income at the end of a round based on the buildings and nodes you have in your territory. 
 Each fraction starts with Palace That gives base resources(diffrent for each)-  mostly action points and food.
 Unused action points get wasted at the end of a round. 
@@ -156,12 +168,35 @@ Each army should be a big thing, they should have a lot of slots for units, duri
 Units regain their health if they are not defeated and your army sits on the terrain that you own(have integrated) at the end of your round. 
 To integrate a tile into your territory it must be free from enemy units and you have to play a special card, integrating new terrain should be expensive resources and actionpoints wise.
 
-
-
-
 # fractions
 
 - greedy raccoons
+
+They use salt as a currency.
+Their start building should have less action points but they should have a card to convert some 8 salt into two action points and one card draw.   
+Their have a card that allows them to sell any amount of cards they have on their hand currently for it's cost times two converted into salt.
+They should also have a special card to build salt mines for some food and wood. 
+Also add some action cards and buildings to the market that to also use the salt as a currency to buy materials or untis.  
+
+- zombie fungus
+
+They are a fraction focused on combat and summoning hoards of dead units.
+They have a card to summon a dead militia unit just for some food that deals weak damage and has low hp but is really cheap. 
+They get some standard food amount after each combat.
+
+
+- cat republic 
+
+Their start building only generates one ap. But they have a lot of powerfull cards like "Message to the nation" or "Hold a notionalist Rally" that give them action points or "Nationalize Industry" that allow them to draw more cards for some action points. But their population hates war. Every military related card(buying new units or integrating new terrain or moving their army) makes them draw some cards that don't do anything and clog their deck. 
+
+- Mole guild
+
+Their main thing is that they have cards to get metal and ones that from some wood and metal can create steel.
+This allows them to quickly get greate cards that require steel and metal that is really expensive otherwise.
+but they are mediocare in other fields.
+
+
+
 
 # Settings
 
