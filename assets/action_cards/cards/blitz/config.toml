@@ -1,0 +1,24 @@
+[Required]
+title = "Blitz"
+description = "<move> an army up to 3 tiles and gain 1 <ap>. Gets <destroyed> after use."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#8e44ad"
+view = "map"
+flavor = "Here, then there, then gone."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+food = 2
+
+[Effect]
+move = 3
+gain = { ap = 1 }
+destroy_itself = true
+
+[Buy]
+food = 4
+wood = 1

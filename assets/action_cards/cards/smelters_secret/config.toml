@@ -1,0 +1,20 @@
+[Required]
+title = "Smelter's Secret"
+description = "Convert 2 <metal> + 1 <wood> into 1 <steel>, up to twice."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#8e44ad"
+flavor = "Hotter. No — hotter."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+convert = { from = { metal = 2, wood = 1 }, to = { steel = 1 }, times = 2 }
+
+[Buy]
+metal = 2
+wood = 3

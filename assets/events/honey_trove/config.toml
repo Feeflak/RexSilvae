@@ -1,0 +1,21 @@
+[Required]
+title = "Wild Hive"
+description = "A hollow oak dripping with golden honey. Buzzing intensifies."
+ring = [1, 3]
+weight = 2
+
+[[Option]]
+label = "Smoke them out"
+cost = { wood = 1 }
+reward = { food = 5 }
+
+[[Option]]
+label = "Grab and run"
+reward = { food = 3 }
+spawn_neutrals = { wolf_pack = 1 }
+description = "The bears were here first."
+
+[[Option]]
+label = "Befriend the bees"
+cost = { food = 2 }
+cards = ["bounty_of_the_wild"]

@@ -1,0 +1,21 @@
+[Required]
+title = "Tunnel March"
+description = "<move> an army up to 3 revealed tiles — underground."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#b7950b"
+view = "map"
+flavor = "Surprise! (From below.)"
+market = false
+copies = 1
+faction = "mole_guild"
+
+[Play]
+ap = 1
+food = 2
+
+[Effect]
+move = 3
+
+[Buy]
+food = 3

@@ -1,0 +1,21 @@
+[Required]
+title = "Steelworks"
+description = "+1 <steel> every round. Upkeep 1 <wood>, 1 <metal>."
+tier = 4
+ilustration = "./ilustration.png"
+accent = "#2e4053"
+flavor = "Where metal learns discipline."
+market = true
+copies = 1
+faction = ""
+
+[Build]
+wood = 4
+metal = 5
+
+[Production]
+steel = 1
+
+[Upkeep]
+wood = 1
+metal = 1

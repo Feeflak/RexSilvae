@@ -1,0 +1,20 @@
+[Required]
+title = "Architect's Plans"
+description = "Buy a building from the market with each cost reduced by 2 and <build> it on your land."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+view = "market"
+flavor = "Measure twice, gnaw once."
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+buy_from_market = { kind = "building", discount = 2 }
+
+[Buy]
+wood = 3

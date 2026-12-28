@@ -1,0 +1,19 @@
+[Required]
+title = "Message to the Nation"
+description = "Gain 2 <ap>."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#c0392b"
+flavor = "'My fellow felines...'"
+market = false
+copies = 1
+faction = "cat_republic"
+
+[Play]
+food = 1
+
+[Effect]
+gain = { ap = 2 }
+
+[Buy]
+food = 3

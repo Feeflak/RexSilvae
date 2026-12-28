@@ -1,0 +1,6 @@
+[Required]
+name = "Steel Axe"
+color = "#8e44ad"
+category = "melee"
+faces = [1, 0, 2, 1, 2, 0]
+description = "Precious steel, well spent."

@@ -1,0 +1,23 @@
+[Required]
+title = "Dig a Salt Mine"
+description = "<build> a Salt Mine on one of your tiles."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#aeb6bf"
+view = "map"
+flavor = "Dig until it tastes right."
+market = false
+copies = 1
+faction = "raccoons"
+
+[Play]
+ap = 1
+food = 3
+wood = 3
+
+[Effect]
+faction_hook = "build_salt_mine"
+
+[Buy]
+food = 3
+wood = 3

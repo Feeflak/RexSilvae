@@ -1,0 +1,28 @@
+[Required]
+title = "Zombie Fungus"
+description = "A spreading mycelium that raises cheap hordes of the dead and feeds on every battle."
+start_tile = "fungal_crypt"
+accent = "#27ae60"
+ilustration = "./ilustration.png"
+
+[Palace]
+title = "The Spore Throne"
+ap = 3
+food = 4
+supply = 2
+
+[Start]
+food = 6
+wood = 2
+
+[Settings]
+draw_per_round = 5
+
+[StartingDeck]
+cards = { scout_the_woods = 1, march = 2, forage = 1, claim_land = 1, trade_caravan = 1, raise_the_dead = 3, spore_bloom = 1, mycelial_network = 1, shambling_horde = 1 }
+
+[StartingArmy]
+units = { dead_militia = 4, fungal_shambler = 1, spore_drifters = 1 }
+
+[Hooks]
+combat_food = 3

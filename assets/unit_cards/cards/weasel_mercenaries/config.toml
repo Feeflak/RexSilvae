@@ -1,0 +1,20 @@
+[Required]
+title = "Weasel Mercenaries"
+description = "Melee · 5 HP · supply -2 · 3× Rat Bite"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#a04000"
+class = "melee"
+flavor = "Loyal to whoever paid last."
+market = true
+copies = 2
+faction = "raccoons"
+
+[Stats]
+hp = 5
+supply = -2
+melee_dice = { rat_bite = 3 }
+ranged_dice = {  }
+
+[Recruit]
+salt = 6

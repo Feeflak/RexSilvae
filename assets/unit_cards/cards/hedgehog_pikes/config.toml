@@ -1,0 +1,21 @@
+[Required]
+title = "Hedgehog Pikeline"
+description = "Melee · 5 HP · supply -1 · 2× Militia Club"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#a0522d"
+class = "melee"
+flavor = "When in doubt: roll into a ball."
+market = true
+copies = 2
+faction = ""
+
+[Stats]
+hp = 5
+supply = -1
+melee_dice = { militia_club = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 3
+wood = 1

@@ -1,0 +1,20 @@
+[Required]
+title = "Beaver Lumber Corps"
+description = "Supply · 5 HP · supply +2 · 1× Militia Club"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#6e2c00"
+class = "supply"
+flavor = "Builds palisades, bridges and morale."
+market = true
+copies = 1
+faction = ""
+
+[Stats]
+hp = 5
+supply = 2
+melee_dice = { militia_club = 1 }
+ranged_dice = {  }
+
+[Recruit]
+wood = 3

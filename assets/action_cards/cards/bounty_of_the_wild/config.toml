@@ -1,0 +1,21 @@
+[Required]
+title = "Bounty of the Wild"
+description = "Add 2 random tier-2 cards to your hand."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#8e44ad"
+flavor = "The forest provides. Unpredictably."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+food = 2
+
+[Effect]
+boosters = { tier = 2, count = 2 }
+
+[Buy]
+food = 4
+wood = 2

@@ -1,0 +1,6 @@
+[Required]
+name = "Rot Touch"
+color = "#556b2f"
+category = "melee"
+faces = [0, 0, 1, 0, 1, 0]
+description = "The dead hit weakly — but there are so many of them."

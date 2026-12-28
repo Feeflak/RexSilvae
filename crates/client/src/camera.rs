@@ -1,0 +1,312 @@
+//! Camera rig: views are places on the table and switching views only moves the
+//! camera (unzoom → pan → zoom). Every view except the Overview can be dragged
+//! (left mouse / one finger) and zoomed (wheel / pinch); zooming far enough out
+//! returns to the Overview hub.
+
+use std::collections::HashMap;
+
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::touch::Touches;
+use bevy::prelude::*;
+use rexsilvae_shared::hex::hex_to_world;
+use rexsilvae_shared::types::{HexCoord, Phase};
+
+use rexsilvae_shared::ui_config::CameraUi;
+
+use crate::{Client, DragGuard, Screen, UiAction, UiVersion, View};
+
+pub const HEX: f32 = 1.0;
+
+pub fn world(c: HexCoord) -> Vec3 {
+    let (x, z) = hex_to_world(c, HEX);
+    Vec3::new(x, 0.0, z)
+}
+
+/// Centre of each station on the table.
+pub fn station_pos(v: View) -> Vec3 {
+    match v {
+        View::Market => Vec3::new(0.0, 0.0, -17.0),
+        View::Army => Vec3::new(-24.0, 0.0, 0.0),
+        View::Deck => Vec3::new(24.0, 0.0, -2.0),
+        View::Codex => Vec3::new(22.0, 0.0, 13.0),
+        _ => Vec3::ZERO,
+    }
+}
+
+fn default_dist(cfg: &CameraUi, v: View) -> f32 {
+    match v {
+        View::Map => cfg.map_distance,
+        View::Market => cfg.market_distance,
+        View::Deck => cfg.deck_distance,
+        View::Army => cfg.army_distance,
+        _ => 10.0,
+    }
+}
+
+#[derive(Resource)]
+pub struct CamRig {
+    pub view: View,
+    pub offsets: HashMap<View, Vec3>,
+    pub dists: HashMap<View, f32>,
+    pub combat_tile: HexCoord,
+    from: (Vec3, Vec3),
+    t: f32,
+    dur: f32,
+    current: (Vec3, Vec3),
+    /// View to restore after combat / round-end animations.
+    pub resume: View,
+    pub anim_speed: f32,
+    /// Settings from assets/ui/config.toml.
+    pub cfg: CameraUi,
+}
+
+impl Default for CamRig {
+    fn default() -> Self {
+        Self {
+            view: View::Overview,
+            offsets: HashMap::new(),
+            dists: HashMap::new(),
+            combat_tile: HexCoord::CENTER,
+            from: (Vec3::new(0.0, 40.0, 30.0), Vec3::ZERO),
+            t: 1.0,
+            dur: 1.0,
+            current: (Vec3::new(0.0, 40.0, 30.0), Vec3::ZERO),
+            resume: View::Map,
+            anim_speed: 1.0,
+            cfg: CameraUi::default(),
+        }
+    }
+}
+
+impl CamRig {
+    pub fn dist(&self, v: View) -> f32 {
+        self.dists.get(&v).copied().unwrap_or_else(|| default_dist(&self.cfg, v))
+    }
+
+    /// (camera position, look-at) for a view.
+    pub fn pose(&self, v: View) -> (Vec3, Vec3) {
+        match v {
+            View::Overview => (Vec3::new(0.0, 40.0, 25.0), Vec3::new(0.0, 0.0, -1.0)),
+            View::Combat => {
+                let look = world(self.combat_tile);
+                (look + Vec3::new(0.0, 6.5, 5.0), look)
+            }
+            other => {
+                // Stations look slightly below their centre so the hand doesn't cover the near row.
+                let base = if other == View::Map { Vec3::new(0.0, 0.0, 0.6) } else { station_pos(other) + Vec3::new(0.0, 0.0, 1.3) };
+                let look = base + self.offsets.get(&other).copied().unwrap_or(Vec3::ZERO);
+                let d = self.dist(other);
+                (look + Vec3::new(0.0, d * 0.86, d * 0.5), look)
+            }
+        }
+    }
+
+    pub fn go(&mut self, v: View) {
+        if v == self.view && self.t >= 1.0 {
+            return;
+        }
+        self.from = self.current;
+        self.view = v;
+        self.t = 0.0;
+        let dist = self.from.1.distance(self.pose(v).1);
+        self.dur = (0.6 + dist / 30.0).min(1.6) * self.cfg.transition_time.max(0.05);
+    }
+
+    pub fn moving(&self) -> bool {
+        self.t < 1.0
+    }
+}
+
+#[derive(Component)]
+pub struct MainCamera;
+
+pub struct CameraPlugin;
+
+impl Plugin for CameraPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<CamRig>()
+            .init_resource::<DragGuard>()
+            .add_systems(Startup, setup_camera)
+            .add_systems(Update, (nav_actions, follow_phase, camera_input, animate_camera).chain())
+            .add_systems(Update, idle_orbit.run_if(not(in_state(Screen::Game))));
+    }
+}
+
+fn setup_camera(mut commands: Commands) {
+    commands.spawn((
+        Camera3d::default(),
+        Camera { order: 0, ..default() },
+        IsDefaultUiCamera,
+        Transform::from_xyz(0.0, 40.0, 30.0).looking_at(Vec3::ZERO, Vec3::Y),
+        MainCamera,
+        DistanceFog { color: Color::srgb(0.06, 0.08, 0.06), falloff: FogFalloff::Linear { start: 55.0, end: 110.0 }, ..default() },
+    ));
+    commands.spawn((
+        DirectionalLight { illuminance: 9_000.0, shadow_maps_enabled: true, color: Color::srgb(1.0, 0.95, 0.85), ..default() },
+        Transform::from_xyz(8.0, 20.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+    commands.spawn((
+        PointLight { intensity: 2_000_000.0, range: 60.0, color: Color::srgb(1.0, 0.8, 0.55), ..default() },
+        Transform::from_xyz(-10.0, 12.0, -8.0),
+    ));
+    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.8, 0.85, 1.0), brightness: 350.0, ..default() });
+}
+
+fn nav_actions(mut actions: MessageReader<UiAction>, mut rig: ResMut<CamRig>, client: Res<Client>, mut ui: ResMut<UiVersion>) {
+    let in_combat = client.view.as_ref().is_some_and(|v| v.phase == Phase::Combat);
+    for a in actions.read() {
+        if let UiAction::Nav(v) = a {
+            let target = if in_combat && *v != View::Codex { View::Combat } else { *v };
+            rig.go(target);
+            ui.0 += 1;
+        }
+    }
+}
+
+/// Enter the Combat view automatically during battles and leave it afterwards.
+fn follow_phase(client: Res<Client>, mut rig: ResMut<CamRig>, mut ui: ResMut<UiVersion>, mut seen: Local<u64>) {
+    if *seen == client.version {
+        return;
+    }
+    *seen = client.version;
+    let Some(v) = &client.view else { return };
+    let base = client.assets.as_ref().map(|a| a.ui.animation.speed).unwrap_or(1.0);
+    rig.anim_speed = if v.settings.animation_speed <= 0.0 { 50.0 } else { v.settings.animation_speed * base };
+    if let Some(a) = &client.assets {
+        rig.cfg = a.ui.camera.clone();
+    }
+    match v.phase {
+        Phase::Combat => {
+            if let Some(c) = &v.combat {
+                if rig.view != View::Combat && rig.view != View::Codex {
+                    rig.resume = if rig.view == View::Overview { View::Map } else { rig.view };
+                    rig.combat_tile = c.tile;
+                    rig.go(View::Combat);
+                    ui.0 += 1;
+                } else if rig.combat_tile != c.tile {
+                    rig.combat_tile = c.tile;
+                    rig.t = 0.0;
+                }
+            }
+        }
+        _ => {
+            if rig.view == View::Combat {
+                let back = rig.resume;
+                rig.go(back);
+                ui.0 += 1;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn camera_input(
+    mut rig: ResMut<CamRig>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    touches: Res<Touches>,
+    mut drag: ResMut<DragGuard>,
+    mut press_travel: Local<f32>,
+    mut pinch: Local<Option<f32>>,
+    screen: Res<State<Screen>>,
+    hovered_ui: Query<&bevy::picking::hover::Hovered, With<crate::hud::BlocksCamera>>,
+    mut ui: ResMut<UiVersion>,
+) {
+    if *screen.get() != Screen::Game {
+        return;
+    }
+    let over_ui = hovered_ui.iter().any(|h| h.get());
+    if buttons.just_pressed(MouseButton::Left) {
+        *press_travel = 0.0;
+        drag.dragged = false;
+    }
+    let mut zoom = 0.0;
+    if !over_ui {
+        zoom = match scroll.unit {
+            MouseScrollUnit::Line => scroll.delta.y,
+            MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
+        } * rig.cfg.zoom_speed;
+    }
+    let ts: Vec<_> = touches.iter().collect();
+    if ts.len() == 2 {
+        let d = ts[0].position().distance(ts[1].position());
+        if let Some(prev) = *pinch {
+            zoom += (d - prev) / 60.0;
+        }
+        *pinch = Some(d);
+    } else {
+        *pinch = None;
+    }
+    let view = rig.view;
+    match view {
+        View::Overview => {
+            if zoom > 0.5 {
+                rig.go(View::Map);
+                ui.0 += 1;
+            }
+        }
+        View::Combat | View::Codex => {}
+        _ => {
+            if zoom != 0.0 {
+                let (lo, hi) = (rig.cfg.min_distance, rig.cfg.max_distance.max(rig.cfg.min_distance + 1.0));
+                let d = (rig.dist(view) - zoom * 1.2).clamp(lo, hi);
+                if d >= hi - 0.5 && zoom < 0.0 {
+                    rig.dists.remove(&view);
+                    rig.go(View::Overview);
+                    ui.0 += 1;
+                    return;
+                }
+                rig.dists.insert(view, d);
+                rig.t = rig.t.max(0.999);
+            }
+            let mut delta = Vec2::ZERO;
+            if buttons.pressed(MouseButton::Left) && !over_ui {
+                delta = motion.delta;
+            } else if ts.len() == 1 {
+                delta = ts[0].delta();
+            }
+            if delta != Vec2::ZERO {
+                *press_travel += delta.length();
+                if *press_travel > 8.0 {
+                    drag.dragged = true;
+                    let k = rig.dist(view) * 0.0016 * rig.cfg.pan_speed;
+                    let off = rig.offsets.entry(view).or_default();
+                    off.x = (off.x - delta.x * k).clamp(-14.0, 14.0);
+                    off.z = (off.z - delta.y * k).clamp(-14.0, 14.0);
+                    rig.t = rig.t.max(0.999);
+                }
+            }
+        }
+    }
+}
+
+fn ease(t: f32) -> f32 {
+    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
+}
+
+fn animate_camera(time: Res<Time>, mut rig: ResMut<CamRig>, mut cam: Query<&mut Transform, With<MainCamera>>) {
+    let Ok(mut tf) = cam.single_mut() else { return };
+    let target = rig.pose(rig.view);
+    if rig.t < 1.0 {
+        rig.t = (rig.t + time.delta_secs() * rig.anim_speed / rig.dur).min(1.0);
+        let e = ease(rig.t);
+        let (fp, fl) = rig.from;
+        let travel = fl.distance(target.1);
+        // Arc upward mid-flight: the "unzoom, pan, zoom in" move.
+        let lift = (std::f32::consts::PI * rig.t).sin() * (travel * 0.45).min(14.0);
+        rig.current = (fp.lerp(target.0, e) + Vec3::Y * lift, fl.lerp(target.1, e));
+    } else {
+        let k = (time.delta_secs() * 12.0).min(1.0);
+        rig.current = (rig.current.0.lerp(target.0, k), rig.current.1.lerp(target.1, k));
+    }
+    let (pos, look) = rig.current;
+    *tf = Transform::from_translation(pos).looking_at(look, Vec3::Y);
+}
+
+fn idle_orbit(time: Res<Time>, mut rig: ResMut<CamRig>) {
+    let a = time.elapsed_secs() * 0.05;
+    rig.view = View::Overview;
+    rig.t = 1.0;
+    rig.current = (Vec3::new(a.sin() * 34.0, 24.0, a.cos() * 34.0), Vec3::ZERO);
+}

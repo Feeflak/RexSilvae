@@ -1,0 +1,22 @@
+[Required]
+title = "Hedgehog Herbalists"
+description = "<heal> every unit in one army by 3 HP and add 2 <supply>."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+view = "army"
+flavor = "Rub some moss on it."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+food = 2
+
+[Effect]
+heal_army = 3
+supply_army = 2
+
+[Buy]
+food = 4

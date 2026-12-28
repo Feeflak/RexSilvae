@@ -1,0 +1,21 @@
+[Required]
+title = "Owl's Counsel"
+description = "<discard> 1 card, then <draw> 3."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+flavor = "The owl says: 'Hoo needs that card anyway?'"
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+discard = 1
+draw = 3
+
+[Buy]
+food = 3
+wood = 1

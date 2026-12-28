@@ -1,0 +1,19 @@
+[Required]
+title = "Call the Lumberjacks"
+description = "Gain 2 <wood>."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5d8a4e"
+flavor = "Timberrr!"
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+gain = { wood = 2 }
+
+[Buy]
+food = 2

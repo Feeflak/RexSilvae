@@ -1,0 +1,20 @@
+[Required]
+title = "Republican Guard"
+description = "Melee · 4 HP · supply -1 · 2× Claw Rake"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#c0392b"
+class = "melee"
+flavor = "Volunteers. Reluctant ones."
+market = false
+copies = 1
+faction = "cat_republic"
+
+[Stats]
+hp = 4
+supply = -1
+melee_dice = { claw_rake = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 2

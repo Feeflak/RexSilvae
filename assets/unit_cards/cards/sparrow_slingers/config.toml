@@ -1,0 +1,20 @@
+[Required]
+title = "Sparrow Slingers"
+description = "Ranged · 2 HP · supply -1 · 3× Pebble Sling"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#85929e"
+class = "ranged"
+flavor = "A cloud of pebbles and opinions."
+market = true
+copies = 2
+faction = ""
+
+[Stats]
+hp = 2
+supply = -1
+melee_dice = {  }
+ranged_dice = { pebble_sling = 3 }
+
+[Recruit]
+food = 2

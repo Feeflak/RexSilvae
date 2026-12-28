@@ -1,0 +1,21 @@
+[Required]
+title = "Boar Chargers"
+description = "Melee · 7 HP · supply -3 · 2× Tusk Gore"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#784212"
+class = "melee"
+flavor = "Steering is optional. Stopping is impossible."
+market = true
+copies = 2
+faction = ""
+
+[Stats]
+hp = 7
+supply = -3
+melee_dice = { tusk_gore = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 4
+wood = 2

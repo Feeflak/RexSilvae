@@ -1,0 +1,19 @@
+[Required]
+title = "Smugglers' Run"
+description = "Convert 5 <salt> into 2 <metal>, up to twice."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+flavor = "No questions. Especially not 'where from'."
+market = true
+copies = 1
+faction = "raccoons"
+
+[Play]
+ap = 1
+
+[Effect]
+convert = { from = { salt = 5 }, to = { metal = 2 }, times = 2 }
+
+[Buy]
+salt = 6

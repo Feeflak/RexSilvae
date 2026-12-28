@@ -1,0 +1,17 @@
+[Required]
+title = "Raccoon Trading Post"
+description = "+2 <salt> and +1 <food> every round. Paid in salt."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#b3b6b7"
+flavor = "Everything has a price. Especially that."
+market = true
+copies = 2
+faction = "raccoons"
+
+[Build]
+salt = 6
+
+[Production]
+salt = 2
+food = 1

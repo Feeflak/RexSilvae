@@ -1,0 +1,21 @@
+[Required]
+title = "Royal Proclamation"
+description = "Gain 4 <ap> and <draw> 2. Gets <destroyed> after use."
+tier = 4
+ilustration = "./ilustration.png"
+accent = "#d4ac0d"
+flavor = "By order of the Crown that does not yet exist."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+
+[Effect]
+gain = { ap = 4 }
+draw = 2
+destroy_itself = true
+
+[Buy]
+food = 4
+steel = 1

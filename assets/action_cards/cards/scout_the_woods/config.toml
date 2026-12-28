@@ -1,0 +1,21 @@
+[Required]
+title = "Scout the Woods"
+description = "<explore> a face-down tile next to your land or armies."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5d8a4e"
+view = "map"
+flavor = "Something rustles. Something always rustles."
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 1
+food = 1
+
+[Effect]
+explore = 1
+
+[Buy]
+food = 2

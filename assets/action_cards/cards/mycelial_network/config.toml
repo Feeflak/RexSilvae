@@ -1,0 +1,20 @@
+[Required]
+title = "Mycelial Network"
+description = "<draw> 2 cards."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#1e8449"
+flavor = "Every root is listening."
+market = false
+copies = 1
+faction = "zombie_fungus"
+
+[Play]
+ap = 1
+food = 1
+
+[Effect]
+draw = 2
+
+[Buy]
+food = 2

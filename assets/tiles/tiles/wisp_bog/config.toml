@@ -1,0 +1,13 @@
+[Required]
+title = "Will-o'-Wisp Bog"
+ring = [2, 2]
+weight = 2
+color = "#4d6b5a"
+ilustration = "./ilustration.png"
+
+[Nodes]
+fishing_pond = 1
+salt_lick = 1
+
+[Neutrals]
+wolf_pack = 2

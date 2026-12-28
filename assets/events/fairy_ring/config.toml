@@ -1,0 +1,15 @@
+[Required]
+title = "Fairy Ring"
+description = "A perfect circle of glowing mushrooms."
+ring = [1, 3]
+weight = 1
+
+[[Option]]
+label = "Step inside"
+cards = ["moonlit_blitz"]
+spawn_neutrals = { wolf_pack = 1 }
+description = "You wake up somewhere else, holding a strange card."
+
+[[Option]]
+label = "Walk around it"
+reward = { food = 2 }

@@ -1,0 +1,22 @@
+[Required]
+title = "Badger Iron Guard"
+description = "Melee · 8 HP · supply -4 · 2× Steel Axe"
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#4a235a"
+class = "melee"
+flavor = "Steel-shod badgers who hold the line."
+market = true
+copies = 1
+faction = ""
+
+[Stats]
+hp = 8
+supply = -4
+melee_dice = { steel_axe = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 2
+metal = 2
+steel = 1

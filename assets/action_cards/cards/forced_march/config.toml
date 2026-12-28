@@ -1,0 +1,21 @@
+[Required]
+title = "Forced March"
+description = "<move> one of your armies up to 3 revealed tiles."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+view = "map"
+flavor = "Sleep is for the victorious."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+food = 3
+
+[Effect]
+move = 3
+
+[Buy]
+food = 4

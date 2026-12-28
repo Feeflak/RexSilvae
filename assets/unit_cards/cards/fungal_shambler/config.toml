@@ -1,0 +1,20 @@
+[Required]
+title = "Sporebloated Shambler"
+description = "Melee · 6 HP · supply -1 · 2× Rot Touch, 1× Spore Spit"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#1e8449"
+class = "melee"
+flavor = "Bursting with ideas. And spores."
+market = false
+copies = 1
+faction = "zombie_fungus"
+
+[Stats]
+hp = 6
+supply = -1
+melee_dice = { rot_touch = 2 }
+ranged_dice = { spore_spit = 1 }
+
+[Recruit]
+food = 3

@@ -1,0 +1,13 @@
+[Required]
+title = "Iron Creek"
+ring = [2, 2]
+weight = 2
+color = "#6d8a7a"
+ilustration = "./ilustration.png"
+
+[Nodes]
+iron_seam = 1
+fishing_pond = 1
+
+[Neutrals]
+coalition_patrol = 1

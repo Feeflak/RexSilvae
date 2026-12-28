@@ -1,0 +1,6 @@
+[Required]
+name = "Hornet Sting"
+color = "#f39c12"
+category = "ranged"
+faces = [1, 1, 0, 1, 0, 1]
+description = "Small, steady and infuriating."

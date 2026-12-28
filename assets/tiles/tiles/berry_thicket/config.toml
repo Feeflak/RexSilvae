@@ -1,0 +1,12 @@
+[Required]
+title = "Berry Thicket"
+ring = [2, 3]
+weight = 3
+color = "#6f9a4a"
+ilustration = "./ilustration.png"
+
+[Nodes]
+berry_bushes = 2
+
+[Neutrals]
+wolf_pack = 1

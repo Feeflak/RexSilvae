@@ -1,0 +1,24 @@
+[Required]
+title = "Smokehouse"
+description = "+1 <food>, and +1 <food> per food node on this tile. Upkeep 1 <wood>."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#a04000"
+flavor = "Smells like victory. And trout."
+market = true
+copies = 2
+faction = ""
+
+[Build]
+wood = 2
+food = 1
+
+[Production]
+food = 1
+
+[Upkeep]
+wood = 1
+
+[Bonus]
+node_kind = "food"
+food = 1

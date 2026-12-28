@@ -1,0 +1,9 @@
+[Required]
+title = "Crow Bandits"
+
+[Units]
+crow_bandit = 2
+grey_wolf = 1
+
+[banner]
+color = "#7f8c8d"

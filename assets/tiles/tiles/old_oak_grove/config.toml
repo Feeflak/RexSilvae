@@ -1,0 +1,13 @@
+[Required]
+title = "Old Oak Grove"
+ring = [2, 2]
+weight = 3
+color = "#3f7f3a"
+ilustration = "./ilustration.png"
+
+[Nodes]
+old_oaks = 1
+berry_bushes = 1
+
+[Neutrals]
+crow_bandits = 1

@@ -1,0 +1,20 @@
+[Required]
+title = "Raccoon Bandits"
+description = "Melee · 3 HP · supply -1 · 2× Rat Bite"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5d6d7e"
+class = "melee"
+flavor = "Masked, nimble, and already in your pantry."
+market = false
+copies = 1
+faction = "raccoons"
+
+[Stats]
+hp = 3
+supply = -1
+melee_dice = { rat_bite = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 2

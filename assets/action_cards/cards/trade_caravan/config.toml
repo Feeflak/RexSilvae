@@ -1,0 +1,20 @@
+[Required]
+title = "Trade Caravan"
+description = "Buy any card from the market at its listed price."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5d8a4e"
+view = "market"
+flavor = "Two carts, one squeaky wheel."
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+buy_from_market = { kind = "any" }
+
+[Buy]
+food = 2

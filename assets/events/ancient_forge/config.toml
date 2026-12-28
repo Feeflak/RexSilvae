@@ -1,0 +1,19 @@
+[Required]
+title = "Ancient Forge"
+description = "A mole-built forge, still warm after a hundred years."
+ring = [1, 2]
+weight = 2
+
+[[Option]]
+label = "Rekindle it"
+cost = { wood = 4 }
+reward = { steel = 2 }
+
+[[Option]]
+label = "Salvage the ironwork"
+reward = { metal = 3 }
+
+[[Option]]
+label = "Copy the designs"
+cost = { food = 2 }
+cards = ["smelters_secret"]

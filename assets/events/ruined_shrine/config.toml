@@ -1,0 +1,16 @@
+[Required]
+title = "Ruined Shrine"
+description = "A moss-eaten altar to a forgotten forest king."
+ring = [1, 3]
+weight = 2
+
+[[Option]]
+label = "Pray"
+reward = { ap = 1 }
+draw = 1
+
+[[Option]]
+label = "Pry out the gems"
+reward = { metal = 2, salt = 3 }
+spawn_neutrals = { coalition_patrol = 1 }
+description = "A Coalition patrol was watching the shrine."

@@ -1,0 +1,21 @@
+[Required]
+title = "Treasure Hoard"
+description = "Gain 4 <food>, 4 <wood> and 2 <metal>. Gets <destroyed> after use."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#8e44ad"
+flavor = "Finders keepers."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+gain = { food = 4, wood = 4, metal = 2 }
+destroy_itself = true
+
+[Buy]
+food = 3
+wood = 3

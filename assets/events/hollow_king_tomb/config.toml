@@ -1,0 +1,20 @@
+[Required]
+title = "Tomb of the Hollow King"
+description = "The last Rex Silvae sleeps here. So do his guards."
+ring = [1, 1]
+weight = 2
+
+[[Option]]
+label = "Loot the tomb"
+reward = { steel = 1, metal = 2 }
+spawn_neutrals = { bandit_warband = 1 }
+description = "Grave-robbers were already inside."
+
+[[Option]]
+label = "Pay respects"
+reward = { ap = 2 }
+
+[[Option]]
+label = "Claim his crown-cards"
+cost = { food = 3, metal = 1 }
+cards = ["royal_proclamation"]

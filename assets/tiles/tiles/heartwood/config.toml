@@ -1,0 +1,14 @@
+[Required]
+title = "The Heartwood"
+ring = [0, 0]
+weight = 1
+color = "#d4ac0d"
+ilustration = "./ilustration.png"
+center = true
+integrable = false
+model = "great_oak"
+description = "Hold the Heartwood at the end of a round to earn a point toward the crown."
+
+
+[Neutrals]
+heartwood_wardens = 1

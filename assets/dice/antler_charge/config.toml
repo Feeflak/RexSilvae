@@ -1,0 +1,6 @@
+[Required]
+name = "Antler Charge"
+color = "#6d4c41"
+category = "melee"
+faces = [0, 0, 2, 2, 0, 2]
+description = "Majestic, swingy, devastating."

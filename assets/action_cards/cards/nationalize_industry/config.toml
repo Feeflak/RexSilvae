@@ -1,0 +1,19 @@
+[Required]
+title = "Nationalize Industry"
+description = "<draw> 3 cards."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#c0392b"
+flavor = "The yarn mills belong to the people now."
+market = false
+copies = 1
+faction = "cat_republic"
+
+[Play]
+ap = 2
+
+[Effect]
+draw = 3
+
+[Buy]
+food = 4

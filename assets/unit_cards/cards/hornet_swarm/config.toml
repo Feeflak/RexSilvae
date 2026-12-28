@@ -1,0 +1,22 @@
+[Required]
+title = "Hornet Swarm"
+description = "Ranged · 2 HP · supply -1 · 3× Hornet Sting"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#f1c40f"
+class = "ranged"
+flavor = "Hired by the hour, paid in honey."
+market = true
+copies = 1
+faction = ""
+
+[Stats]
+hp = 2
+supply = -1
+melee_dice = {  }
+ranged_dice = { hornet_sting = 3 }
+
+[Recruit]
+food = 1
+wood = 1
+metal = 1

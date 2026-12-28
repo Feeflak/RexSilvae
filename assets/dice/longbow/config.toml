@@ -1,0 +1,6 @@
+[Required]
+name = "Longbow Volley"
+color = "#2980b9"
+category = "ranged"
+faces = [0, 1, 1, 2, 0, 1]
+description = "Reliable fox-made yew bows."

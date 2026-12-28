@@ -1,0 +1,19 @@
+[Required]
+title = "Forge Steel"
+description = "Convert 2 <wood> + 2 <metal> into 1 <steel>, up to twice."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#b7950b"
+flavor = "Mole guild secret #1: hit it harder."
+market = false
+copies = 1
+faction = "mole_guild"
+
+[Play]
+ap = 1
+
+[Effect]
+convert = { from = { wood = 2, metal = 2 }, to = { steel = 1 }, times = 2 }
+
+[Buy]
+metal = 2

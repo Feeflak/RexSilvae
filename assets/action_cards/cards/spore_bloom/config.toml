@@ -1,0 +1,21 @@
+[Required]
+title = "Spore Bloom"
+description = "Give one army +2 <supply> and <heal> its units by 1."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#1e8449"
+view = "army"
+flavor = "Breathe deep. Deeper."
+market = false
+copies = 1
+faction = "zombie_fungus"
+
+[Play]
+ap = 1
+
+[Effect]
+supply_army = 2
+heal_army = 1
+
+[Buy]
+food = 2

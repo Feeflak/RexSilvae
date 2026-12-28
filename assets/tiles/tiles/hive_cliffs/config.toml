@@ -1,0 +1,14 @@
+[Required]
+title = "Hive Cliffs"
+ring = [1, 2]
+weight = 2
+color = "#a8843f"
+ilustration = "./ilustration.png"
+
+[Nodes]
+wild_hive = 1
+salt_lick = 1
+iron_seam = 1
+
+[Neutrals]
+coalition_patrol = 1

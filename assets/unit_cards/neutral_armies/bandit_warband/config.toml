@@ -1,0 +1,9 @@
+[Required]
+title = "Bandit Warband"
+
+[Units]
+crow_bandit = 3
+grey_wolf = 3
+
+[banner]
+color = "#7f8c8d"

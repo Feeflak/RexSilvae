@@ -1,0 +1,19 @@
+[Required]
+title = "Brine Barter"
+description = "Convert 2 <salt> into 2 <wood>, up to 3 times."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5d8a4e"
+flavor = "Pickled planks, the raccoon specialty."
+market = true
+copies = 2
+faction = "raccoons"
+
+[Play]
+ap = 1
+
+[Effect]
+convert = { from = { salt = 2 }, to = { wood = 2 }, times = 3 }
+
+[Buy]
+salt = 3

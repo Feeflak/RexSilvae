@@ -1,0 +1,20 @@
+[Required]
+title = "Spore Drifters"
+description = "Supply · 3 HP · supply +2 · 1× Spore Spit"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#52be80"
+class = "supply"
+flavor = "The fungus feeds itself on the march."
+market = false
+copies = 1
+faction = "zombie_fungus"
+
+[Stats]
+hp = 3
+supply = 2
+melee_dice = {  }
+ranged_dice = { spore_spit = 1 }
+
+[Recruit]
+food = 2

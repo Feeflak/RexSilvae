@@ -1,0 +1,20 @@
+[Required]
+title = "Rat Militia"
+description = "Melee · 3 HP · supply -1 · 2× Rat Bite"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#8d6e63"
+class = "melee"
+flavor = "Cheap, cheerful and mostly expendable."
+market = true
+copies = 3
+faction = ""
+
+[Stats]
+hp = 3
+supply = -1
+melee_dice = { rat_bite = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 2

@@ -1,0 +1,21 @@
+[Required]
+title = "Badger Baggage Train"
+description = "Supply · 4 HP · supply +3 · 1× Pebble Sling"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#616a6b"
+class = "supply"
+flavor = "Carts, casks and a very grumpy badger."
+market = true
+copies = 2
+faction = ""
+
+[Stats]
+hp = 4
+supply = 3
+melee_dice = {  }
+ranged_dice = { pebble_sling = 1 }
+
+[Recruit]
+food = 2
+wood = 1

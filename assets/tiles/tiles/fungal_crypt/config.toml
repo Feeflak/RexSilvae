@@ -1,0 +1,13 @@
+[Required]
+title = "Fungal Crypt"
+ring = []
+weight = 1
+color = "#4a5d3a"
+ilustration = "./ilustration.png"
+start_tile = true
+model = "palace"
+building_slots = 3
+
+[Nodes]
+berry_bushes = 2
+birch_copse = 1

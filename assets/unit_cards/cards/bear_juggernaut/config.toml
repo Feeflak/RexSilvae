@@ -1,0 +1,22 @@
+[Required]
+title = "Bear Juggernaut"
+description = "Melee · 14 HP · supply -6 · 3× Steel Axe, 1× Tusk Gore"
+tier = 4
+ilustration = "./ilustration.png"
+accent = "#3e2723"
+class = "melee"
+flavor = "A siege engine with opinions about honey."
+market = true
+copies = 1
+faction = ""
+
+[Stats]
+hp = 14
+supply = -6
+melee_dice = { steel_axe = 3, tusk_gore = 1 }
+ranged_dice = {  }
+
+[Recruit]
+food = 6
+metal = 2
+steel = 2

@@ -1,0 +1,21 @@
+[Required]
+title = "Legendary Bestiary"
+description = "Add 2 random tier-3 cards to your hand."
+tier = 4
+ilustration = "./ilustration.png"
+accent = "#d4ac0d"
+flavor = "Chapter 7: Things That Bite Back."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 2
+metal = 1
+
+[Effect]
+boosters = { tier = 3, count = 2 }
+
+[Buy]
+metal = 3
+steel = 1

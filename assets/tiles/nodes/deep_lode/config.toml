@@ -1,0 +1,9 @@
+[Required]
+title = "Deep Lode"
+kind = "metal"
+shape = "rock"
+color = "#5d6d7e"
+
+[Production]
+metal = 2
+supply = 1

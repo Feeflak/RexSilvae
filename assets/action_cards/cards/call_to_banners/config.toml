@@ -1,0 +1,23 @@
+[Required]
+title = "Call to Banners"
+description = "Raise a new army with one Hedgehog Pikeline on one of your tiles."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+view = "map"
+flavor = "A second banner, a second front."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 2
+food = 3
+wood = 1
+
+[Effect]
+raise_army = "hedgehog_pikes"
+
+[Buy]
+food = 4
+wood = 2

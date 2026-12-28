@@ -1,0 +1,10 @@
+[Required]
+title = "Heartwood Wardens"
+
+[Units]
+ancient_treant = 1
+coalition_footman = 2
+coalition_crossbow = 2
+
+[banner]
+color = "#7f8c8d"

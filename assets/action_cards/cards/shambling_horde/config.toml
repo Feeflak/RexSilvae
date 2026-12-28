@@ -1,0 +1,22 @@
+[Required]
+title = "Shambling Horde"
+description = "<move> an army 1 tile and <recruit> 1 Dead Militia into it."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#1e8449"
+view = "map"
+flavor = "They pick up stragglers. Literally."
+market = false
+copies = 1
+faction = "zombie_fungus"
+
+[Play]
+ap = 1
+food = 2
+
+[Effect]
+move = 1
+recruit = { unit = "dead_militia", count = 1 }
+
+[Buy]
+food = 3

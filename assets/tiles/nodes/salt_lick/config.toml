@@ -1,0 +1,8 @@
+[Required]
+title = "Salt Lick"
+kind = "salt"
+shape = "crystal"
+color = "#f4f6f6"
+
+[Production]
+salt = 2

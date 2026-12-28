@@ -1,0 +1,14 @@
+[Required]
+title = "Cat Capitol"
+ring = []
+weight = 1
+color = "#9a7d5a"
+ilustration = "./ilustration.png"
+start_tile = true
+model = "palace"
+building_slots = 3
+
+[Nodes]
+berry_bushes = 1
+birch_copse = 1
+fishing_pond = 1

@@ -1,0 +1,19 @@
+[Required]
+title = "Mole Prospectors"
+description = "A team of moles surveying the ground with tiny brass instruments."
+ring = [2, 3]
+weight = 2
+
+[[Option]]
+label = "Buy their maps"
+cost = { food = 2 }
+cards = ["prospectors_lantern"]
+
+[[Option]]
+label = "Hire them"
+cost = { food = 3 }
+reward = { metal = 3 }
+
+[[Option]]
+label = "Wave goodbye"
+reward = { food = 1 }

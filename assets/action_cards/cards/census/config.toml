@@ -1,0 +1,20 @@
+[Required]
+title = "Census of the Republic"
+description = "Gain 1 <ap> and 1 <food> for each tile you own."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#8e44ad"
+flavor = "Count every whisker."
+market = true
+copies = 1
+faction = "cat_republic"
+
+[Play]
+food = 1
+
+[Effect]
+gain_per_tile = { ap = 1, food = 1 }
+
+[Buy]
+food = 4
+metal = 1

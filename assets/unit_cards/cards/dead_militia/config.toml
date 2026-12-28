@@ -1,0 +1,20 @@
+[Required]
+title = "Dead Militia"
+description = "Melee · 2 HP · supply -1 · 1× Rot Touch"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#566573"
+class = "melee"
+flavor = "They don't complain about the rations."
+market = false
+copies = 1
+faction = "zombie_fungus"
+
+[Stats]
+hp = 2
+supply = -1
+melee_dice = { rot_touch = 1 }
+ranged_dice = {  }
+
+[Recruit]
+food = 1

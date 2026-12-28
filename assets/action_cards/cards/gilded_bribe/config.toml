@@ -1,0 +1,21 @@
+[Required]
+title = "Gilded Bribe"
+description = "<recruit> 2 Weasel Mercenaries into one of your armies."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#8e44ad"
+view = "army"
+flavor = "Loyalty: rented by the hour."
+market = true
+copies = 1
+faction = "raccoons"
+
+[Play]
+ap = 1
+salt = 10
+
+[Effect]
+recruit = { unit = "weasel_mercenaries", count = 2 }
+
+[Buy]
+salt = 8

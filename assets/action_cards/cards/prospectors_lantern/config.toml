@@ -1,0 +1,23 @@
+[Required]
+title = "Prospector's Lantern"
+description = "<explore> up to 2 tiles away and gain 1 <metal>."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+view = "map"
+flavor = "The glint of ore in the dark."
+market = true
+copies = 1
+faction = "mole_guild"
+
+[Play]
+ap = 1
+food = 1
+
+[Effect]
+explore = 2
+gain = { metal = 1 }
+
+[Buy]
+food = 2
+metal = 1

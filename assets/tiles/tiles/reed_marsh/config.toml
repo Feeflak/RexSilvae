@@ -1,0 +1,12 @@
+[Required]
+title = "Reed Marsh"
+ring = [2, 3]
+weight = 2
+color = "#5b8a6b"
+ilustration = "./ilustration.png"
+
+[Nodes]
+fishing_pond = 1
+
+[Neutrals]
+wolf_pack = 1

@@ -1,0 +1,20 @@
+[Required]
+title = "Deep Dig"
+description = "Gain 2 <metal>."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#b7950b"
+flavor = "Down is the only direction that matters."
+market = false
+copies = 1
+faction = "mole_guild"
+
+[Play]
+ap = 1
+food = 1
+
+[Effect]
+gain = { metal = 2 }
+
+[Buy]
+food = 2

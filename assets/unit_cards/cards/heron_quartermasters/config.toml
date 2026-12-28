@@ -1,0 +1,22 @@
+[Required]
+title = "Heron Quartermasters"
+description = "Supply · 4 HP · supply +5 · no dice"
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#aab7b8"
+class = "supply"
+flavor = "Lists, ledgers and impeccable posture."
+market = true
+copies = 1
+faction = ""
+
+[Stats]
+hp = 4
+supply = 5
+melee_dice = {  }
+ranged_dice = {  }
+
+[Recruit]
+food = 3
+wood = 2
+metal = 1

@@ -1,0 +1,8 @@
+[Required]
+title = "Birch Copse"
+kind = "wood"
+shape = "tree"
+color = "#58a55c"
+
+[Production]
+wood = 1

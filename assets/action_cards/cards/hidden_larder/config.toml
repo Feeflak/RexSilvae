@@ -1,0 +1,21 @@
+[Required]
+title = "Hidden Larder"
+description = "<store> up to 2 cards from your hand off-hand."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#8e44ad"
+view = "deck"
+flavor = "Under the third root from the left."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+store_card = 2
+
+[Buy]
+food = 3
+wood = 2

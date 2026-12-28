@@ -1,0 +1,19 @@
+[Required]
+title = "Parliament of Owls"
+description = "Forty owls, one tree, zero agreement."
+ring = [1, 2]
+weight = 2
+
+[[Option]]
+label = "Seek wisdom"
+cost = { food = 2 }
+draw = 3
+
+[[Option]]
+label = "Seek allies"
+cost = { food = 3, metal = 1 }
+recruit = { owl_sentinels = 1 }
+
+[[Option]]
+label = "Leave quietly"
+reward = { wood = 1 }

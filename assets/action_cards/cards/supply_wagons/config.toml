@@ -1,0 +1,22 @@
+[Required]
+title = "Supply Wagons"
+description = "Give one of your armies +6 <supply>."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#8e44ad"
+view = "army"
+flavor = "An army marches on its stomach. And on wheels."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+wood = 2
+
+[Effect]
+supply_army = 6
+
+[Buy]
+food = 3
+wood = 3

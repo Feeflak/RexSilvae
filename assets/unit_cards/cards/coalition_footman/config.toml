@@ -1,0 +1,20 @@
+[Required]
+title = "Coalition Footman"
+description = "Melee · 5 HP · supply +0 · 2× Militia Club"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#b03a2e"
+class = "melee"
+flavor = "Lion-sworn infantry from beyond the river."
+market = false
+copies = 1
+faction = "neutral"
+
+[Stats]
+hp = 5
+supply = 0
+melee_dice = { militia_club = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 3

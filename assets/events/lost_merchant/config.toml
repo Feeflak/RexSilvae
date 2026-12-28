@@ -1,0 +1,21 @@
+[Required]
+title = "Lost Merchant"
+description = "A raccoon peddler, hopelessly lost, cart piled high."
+ring = [2, 3]
+weight = 3
+
+[[Option]]
+label = "Trade fairly"
+cost = { food = 3 }
+reward = { salt = 4, metal = 1 }
+
+[[Option]]
+label = "Rob him"
+reward = { salt = 6 }
+spawn_neutrals = { crow_bandits = 1 }
+description = "His crow bodyguards take offence."
+
+[[Option]]
+label = "Escort him home"
+draw = 2
+description = "He tells you everything he knows. Draw 2."

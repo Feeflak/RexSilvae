@@ -1,0 +1,23 @@
+[Required]
+title = "Ritual of Renewal"
+description = "<destroyed>: permanently remove up to 2 cards from your hand or discard pile."
+tier = 4
+ilustration = "./ilustration.png"
+accent = "#d4ac0d"
+view = "deck"
+flavor = "Let the old leaves fall."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 2
+food = 3
+metal = 1
+
+[Effect]
+destroy_from_deck = 2
+
+[Buy]
+food = 6
+metal = 2

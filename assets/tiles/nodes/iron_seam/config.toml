@@ -1,0 +1,8 @@
+[Required]
+title = "Iron Seam"
+kind = "metal"
+shape = "rock"
+color = "#839192"
+
+[Production]
+metal = 1

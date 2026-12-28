@@ -1,0 +1,21 @@
+[Required]
+title = "Rich Glade"
+description = "Sunlight, clover and fat bumblebees."
+ring = [2, 3]
+weight = 3
+
+[[Option]]
+label = "Harvest carefully"
+cost = { ap = 1, food = 2 }
+reward = { wood = 4, food = 2 }
+
+[[Option]]
+label = "Press deeper"
+cost = { ap = 1, food = 2 }
+reward = { metal = 3 }
+draw = 1
+spawn_neutrals = { wolf_pack = 2 }
+
+[[Option]]
+label = "Just rest"
+reward = { food = 1 }

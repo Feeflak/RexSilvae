@@ -1,0 +1,14 @@
+[Required]
+title = "The Grove Awakens"
+description = "The trees are... moving?"
+ring = [1, 2]
+weight = 2
+
+[[Option]]
+label = "Bow respectfully"
+reward = { wood = 2 }
+
+[[Option]]
+label = "Harvest the elder trees"
+reward = { wood = 6 }
+spawn_neutrals = { awakened_grove = 1 }

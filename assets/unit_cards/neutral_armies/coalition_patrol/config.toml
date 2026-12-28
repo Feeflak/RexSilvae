@@ -1,0 +1,9 @@
+[Required]
+title = "Coalition Patrol"
+
+[Units]
+coalition_footman = 2
+coalition_crossbow = 1
+
+[banner]
+color = "#922b21"

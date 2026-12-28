@@ -1,0 +1,20 @@
+[Required]
+title = "Raccoon Salt Grenadiers"
+description = "Ranged · 3 HP · supply -1 · 2× Salt Bomb"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#bdc3c7"
+class = "ranged"
+flavor = "Salt in the wound, delivered by hand."
+market = true
+copies = 2
+faction = "raccoons"
+
+[Stats]
+hp = 3
+supply = -1
+melee_dice = {  }
+ranged_dice = { salt_bomb = 2 }
+
+[Recruit]
+salt = 5

@@ -1,0 +1,18 @@
+[Required]
+title = "Salt for Time"
+description = "Pay 8 <salt>: gain 2 <ap> and <draw> 1."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#aeb6bf"
+flavor = "Time is money. Money is salt."
+market = false
+copies = 1
+faction = "raccoons"
+
+[Play]
+
+[Effect]
+faction_hook = "salt_to_ap"
+
+[Buy]
+salt = 4

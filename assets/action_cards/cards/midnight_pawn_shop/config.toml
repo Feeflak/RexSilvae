@@ -1,0 +1,20 @@
+[Required]
+title = "Midnight Pawn Shop"
+description = "Sell any cards from your hand for 2× their market price in <salt>."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#aeb6bf"
+view = "deck"
+flavor = "No receipts. No refunds. No questions."
+market = false
+copies = 1
+faction = "raccoons"
+
+[Play]
+ap = 1
+
+[Effect]
+faction_hook = "sell_hand_for_salt"
+
+[Buy]
+salt = 4

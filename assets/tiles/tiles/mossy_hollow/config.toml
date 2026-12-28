@@ -1,0 +1,9 @@
+[Required]
+title = "Mossy Hollow"
+ring = [3, 3]
+weight = 2
+color = "#5f8f4f"
+ilustration = "./ilustration.png"
+
+[Nodes]
+birch_copse = 1

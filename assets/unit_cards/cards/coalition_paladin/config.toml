@@ -1,0 +1,20 @@
+[Required]
+title = "Coalition Paladin"
+description = "Melee · 10 HP · supply +0 · 2× Crown Hammer"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#d4ac0d"
+class = "melee"
+flavor = "A lion in gilded plate. The Coalition's fist."
+market = false
+copies = 1
+faction = "neutral"
+
+[Stats]
+hp = 10
+supply = 0
+melee_dice = { crown_hammer = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 3

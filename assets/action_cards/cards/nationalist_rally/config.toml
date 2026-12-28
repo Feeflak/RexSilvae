@@ -1,0 +1,20 @@
+[Required]
+title = "Hold a Nationalist Rally"
+description = "Gain 2 <ap> and <draw> 1."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#c0392b"
+flavor = "Purr for the Republic!"
+market = false
+copies = 1
+faction = "cat_republic"
+
+[Play]
+food = 2
+
+[Effect]
+gain = { ap = 2 }
+draw = 1
+
+[Buy]
+food = 4

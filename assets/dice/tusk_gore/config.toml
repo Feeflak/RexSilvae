@@ -1,0 +1,6 @@
+[Required]
+name = "Tusk Gore"
+color = "#a04000"
+category = "melee"
+faces = [1, 1, 2, 0, 1, 2]
+description = "A boar charge rarely leaves anyone standing."

@@ -1,0 +1,10 @@
+[Required]
+title = "Birch Meadow"
+ring = [2, 3]
+weight = 3
+color = "#7dab55"
+ilustration = "./ilustration.png"
+
+[Nodes]
+birch_copse = 1
+berry_bushes = 1

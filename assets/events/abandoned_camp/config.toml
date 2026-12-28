@@ -1,0 +1,21 @@
+[Required]
+title = "Abandoned Camp"
+description = "Cold ashes, torn tents — and someone left in a hurry."
+ring = [2, 3]
+weight = 3
+
+[[Option]]
+label = "Loot the tents"
+reward = { food = 3 }
+
+[[Option]]
+label = "Search thoroughly"
+cost = { food = 1 }
+reward = { wood = 2, metal = 1 }
+spawn_neutrals = { wolf_pack = 1 }
+description = "The noise draws a wolf pack."
+
+[[Option]]
+label = "Leave it be"
+draw = 1
+description = "Better safe. Draw a card."

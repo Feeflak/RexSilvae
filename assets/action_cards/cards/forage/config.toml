@@ -1,0 +1,19 @@
+[Required]
+title = "Forage"
+description = "Gain 3 <food>."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5d8a4e"
+flavor = "Mushrooms: probably edible."
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+gain = { food = 3 }
+
+[Buy]
+food = 2

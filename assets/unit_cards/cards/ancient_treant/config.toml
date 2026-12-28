@@ -1,0 +1,20 @@
+[Required]
+title = "Ancient Treant"
+description = "Melee · 12 HP · supply +0 · 2× Antler Charge"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#145a32"
+class = "melee"
+flavor = "It was here before the forest had a name."
+market = false
+copies = 1
+faction = "neutral"
+
+[Stats]
+hp = 12
+supply = 0
+melee_dice = { antler_charge = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 3

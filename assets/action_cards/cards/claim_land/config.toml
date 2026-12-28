@@ -1,0 +1,23 @@
+[Required]
+title = "Plant the Banner"
+description = "<integrate> a revealed tile next to your land (or under your army) that is free of enemies."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+view = "map"
+flavor = "Mine now. Mine forever. Mine until next Tuesday."
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 2
+food = 3
+wood = 2
+
+[Effect]
+integrate = true
+
+[Buy]
+food = 3
+wood = 2

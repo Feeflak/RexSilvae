@@ -1,0 +1,17 @@
+[Required]
+title = "Propaganda Pamphlet"
+description = "Cannot be played. The people are unhappy about the war."
+tier = 0
+ilustration = "./ilustration.png"
+accent = "#7b7d7d"
+flavor = "'WAR IS BAD (FOR THE ECONOMY)'"
+market = false
+copies = 1
+faction = "cat_republic"
+
+[Play]
+
+[Effect]
+unplayable = true
+
+[Buy]

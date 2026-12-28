@@ -1,0 +1,19 @@
+[Required]
+title = "Sticky Fingers"
+description = "Steal 2 <food> and 2 <salt> from another player."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#aeb6bf"
+flavor = "It was just lying there. In your house."
+market = false
+copies = 1
+faction = "raccoons"
+
+[Play]
+ap = 1
+
+[Effect]
+steal = { food = 2, salt = 2 }
+
+[Buy]
+salt = 5

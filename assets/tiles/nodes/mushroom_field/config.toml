@@ -1,0 +1,9 @@
+[Required]
+title = "Mushroom Field"
+kind = "food"
+shape = "field"
+color = "#c39b77"
+
+[Production]
+food = 3
+supply = 2

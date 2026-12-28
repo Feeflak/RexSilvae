@@ -1,0 +1,9 @@
+[Required]
+title = "Wild Hive"
+kind = "food"
+shape = "hive"
+color = "#f5b041"
+
+[Production]
+food = 2
+salt = 1

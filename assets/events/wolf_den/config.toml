@@ -1,0 +1,20 @@
+[Required]
+title = "Wolf Den"
+description = "Yellow eyes in the dark. Cubs tumble at the entrance."
+ring = [2, 3]
+weight = 2
+
+[[Option]]
+label = "Sneak past"
+description = "Nothing gained, nothing lost."
+
+[[Option]]
+label = "Tame the cubs"
+cost = { food = 4 }
+recruit = { grey_wolf = 2 }
+description = "Two wolves join your nearest army."
+
+[[Option]]
+label = "Raid the den"
+reward = { food = 5 }
+spawn_neutrals = { wolf_pack = 2 }

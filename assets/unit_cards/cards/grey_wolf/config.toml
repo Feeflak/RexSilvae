@@ -1,0 +1,20 @@
+[Required]
+title = "Grey Wolf"
+description = "Melee · 4 HP · supply +0 · 2× Rat Bite"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#7b7d7d"
+class = "melee"
+flavor = "Hungry, organized, unimpressed by banners."
+market = false
+copies = 1
+faction = "neutral"
+
+[Stats]
+hp = 4
+supply = 0
+melee_dice = { rat_bite = 2 }
+ranged_dice = {  }
+
+[Recruit]
+food = 3
