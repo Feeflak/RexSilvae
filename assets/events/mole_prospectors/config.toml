@@ -7,7 +7,7 @@ weight = 2
 [[Option]]
 label = "Buy their maps"
 cost = { food = 2 }
-cards = ["prospectors_lantern"]
+cards = ["lantern_expedition"]
 
 [[Option]]
 label = "Hire them"

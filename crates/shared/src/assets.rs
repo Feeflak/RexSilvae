@@ -115,6 +115,22 @@ impl AssetPack {
                 }
             }
         }
+        for (id, c) in &self.action_cards {
+            let discount = [&c.play, &c.effect]
+                .into_iter()
+                .filter_map(|t| t.get("buy_from_market")?.get("discount"));
+            for d in discount {
+                let ok = d.as_table().is_some_and(|t| {
+                    t.iter().all(|(k, v)| Material::from_key(k).is_some() && v.as_integer().is_some_and(|n| n >= 0))
+                });
+                if !ok {
+                    return Err(invalid(
+                        format!("assets/action_cards/cards/{id}/config.toml"),
+                        "discount must list materials, e.g. { wood = 2 }".to_string(),
+                    ));
+                }
+            }
+        }
         for (id, t) in &self.tiles {
             let path = format!("assets/tiles/tiles/{id}/config.toml");
             for node in t.nodes.keys() {
@@ -688,8 +704,8 @@ pub struct ConvertSpec {
 pub struct MarketBuySpec {
     /// None = any market section.
     pub kind: Option<CardKind>,
-    /// Reduce each non-zero price component by this amount.
-    pub discount: i32,
+    /// Taken off the matching price components, e.g. `{ wood = 2 }`.
+    pub discount: Resources,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -881,9 +897,9 @@ impl CardConfig {
         e.buy_from_market = match merged.get("buy_from_market") {
             Some(Value::Table(t)) => Some(MarketBuySpec {
                 kind: t.get("kind").and_then(|v| v.as_str()).and_then(CardKind::parse),
-                discount: t.get("discount").and_then(|v| v.as_integer()).unwrap_or(0) as i32,
+                discount: res_map(t.get("discount")),
             }),
-            Some(Value::String(s)) => Some(MarketBuySpec { kind: CardKind::parse(s), discount: 0 }),
+            Some(Value::String(s)) => Some(MarketBuySpec { kind: CardKind::parse(s), ..Default::default() }),
             Some(Value::Boolean(true)) => Some(MarketBuySpec::default()),
             _ => None,
         };

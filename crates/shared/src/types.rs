@@ -162,13 +162,13 @@ impl Resources {
         out
     }
 
-    /// Reduce each non-zero component by `n`, never below zero.
-    pub fn discounted(&self, n: i32) -> Resources {
+    /// Reduce each component by the matching one in `off`, never below zero.
+    pub fn discounted(&self, off: &Resources) -> Resources {
         let mut out = self.clone();
         for m in Material::ALL {
             let v = out.get(m);
             if v > 0 {
-                *out.get_mut(m) = (v - n).max(0);
+                *out.get_mut(m) = (v - off.get(m)).max(0);
             }
         }
         out
@@ -527,6 +527,7 @@ mod tests {
     #[test]
     fn discount_never_negative() {
         let r = Resources { food: 3, wood: 1, ..Default::default() };
-        assert_eq!(r.discounted(2), Resources { food: 1, wood: 0, ..Default::default() });
+        let off = Resources { wood: 2, salt: 3, ..Default::default() };
+        assert_eq!(r.discounted(&off), Resources { food: 3, wood: 0, ..Default::default() });
     }
 }

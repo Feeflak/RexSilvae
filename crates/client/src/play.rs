@@ -244,9 +244,9 @@ fn play_actions(
                         continue;
                     }
                     let Some(id) = view.market.hand(*kind).get(*idx).cloned() else { continue };
-                    let discount = assets.card(&sel.config_id).and_then(|c| c.parsed.effect.buy_from_market.as_ref()).map(|m| m.discount).unwrap_or(0);
+                    let discount = assets.card(&sel.config_id).and_then(|c| c.parsed.effect.buy_from_market.as_ref()).map(|m| m.discount.clone()).unwrap_or_default();
                     let mut total = assets.card(&sel.config_id).map(|c| c.parsed.cost.clone()).unwrap_or_default();
-                    total.add_all(&assets.market_price(*kind, &id).unwrap_or_default().discounted(discount));
+                    total.add_all(&assets.market_price(*kind, &id).unwrap_or_default().discounted(&discount));
                     if !affordable(view, &total) {
                         toasts.write(Toast::invalid(format!("you need {} in total", total.describe())));
                         continue;

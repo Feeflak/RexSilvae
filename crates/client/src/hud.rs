@@ -343,9 +343,6 @@ fn top_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, curr
                 for mat in Material::ALL {
                     let stored = me.resources.get(mat);
                     let inc = income.income.get(mat);
-                    if mat == Material::Salt && stored == 0 && inc == 0 {
-                        continue;
-                    }
                     m.spawn(Node { column_gap: px(3), align_items: AlignItems::Center, ..default() }).with_children(|c| {
                         c.spawn((ImageNode::new(icons.get(mat.key())), Node { width: px(26), height: px(26), ..default() }));
                         c.spawn(bold(fonts, stored.to_string(), 18.0, INK));

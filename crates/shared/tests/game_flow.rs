@@ -457,3 +457,26 @@ fn a_lethal_strike_waits_for_the_player() {
     let l = s.battle_losses.iter().find(|l| l.army == defender).unwrap();
     assert!(l.wiped_out && l.lost == ["rat_militia"], "{l:?}");
 }
+
+#[test]
+fn unsold_market_cards_cycle_through_the_discard_pile() {
+    let a = assets();
+    let mut s = new_game(&a, &["raccoons", "mole_guild"], 5);
+    for kind in CardKind::ALL {
+        let key = kind.as_str();
+        let total = s.market.decks[key].len() + s.market.hands[key].len() + s.market.discards[key].len();
+        let unsold = s.market.hands[key].clone();
+        let size = a.rules.market.hand_size(kind);
+        let deck_covers_refill = s.market.decks[key].len() >= size;
+        s.finish_round(&a);
+        if deck_covers_refill {
+            assert!(s.market.discards[key].ends_with(&unsold), "unsold {key} cards are discarded");
+        }
+        // Run long enough to empty the deck: no card is ever lost.
+        for _ in 0..total {
+            s.finish_round(&a);
+            assert_eq!(s.market.hands[key].len(), size.min(total));
+            assert_eq!(s.market.decks[key].len() + s.market.hands[key].len() + s.market.discards[key].len(), total);
+        }
+    }
+}

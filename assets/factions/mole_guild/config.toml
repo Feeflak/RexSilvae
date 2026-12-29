@@ -9,18 +9,17 @@ ilustration = "./ilustration.png"
 title = "The Undermarket"
 ap = 3
 food = 3
-metal = 2
 
 [Start]
 food = 5
 wood = 4
-metal = 2
+metal = 1
 
 [Settings]
 draw_per_round = 5
 
 [StartingDeck]
-cards = { forge_steel = 2, deep_dig = 2, tunnel_march = 1, scout_the_woods = 2, forage = 2, claim_land = 1, trade_caravan = 2 }
+cards = { forge_steel = 1, deep_dig = 2, tunnel_march = 2, scout_the_woods = 1, forage = 2, claim_land = 1, trade_caravan = 2 }
 
 [StartingArmy]
 units = { mole_miners = 3, badger_baggage = 1 }

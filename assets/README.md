@@ -22,7 +22,7 @@ Everything the game reads at runtime lives here. Add a folder with a
 
 `move`, `explore`, `integrate`, `gain`, `gain_per_tile`, `convert = {from, to, times}`,
 `draw`, `discard`, `boosters = {tier, count}`, `store_card`, `destroy_from_deck`,
-`buy_from_market = {kind, discount}`, `recruit = {unit, count}`, `raise_army`, `build`,
+`buy_from_market = {kind, discount = {wood = 2, ...}}`, `recruit = {unit, count}`, `raise_army`, `build`,
 `heal_army`, `supply_army`, `sell_cards = {to, multiplier}`, `steal`, `purge_clog`,
 `destroy_itself`, `unplayable`, `military`, `faction_hook`.
 

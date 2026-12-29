@@ -14,7 +14,7 @@ faction = ""
 ap = 1
 
 [Effect]
-buy_from_market = { kind = "building", discount = [ "wood" = 2] }
+buy_from_market = { kind = "building", discount = { wood = 2 } }
 
 [Buy]
 wood = 6

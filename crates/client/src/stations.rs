@@ -144,7 +144,7 @@ fn build_stations(
         commands
             .spawn((StationRoot(v), Transform::from_translation(center), Visibility::default()))
             .with_children(|root| match v {
-                View::Market => market(root, &mut sp, view, assets, step),
+                View::Market => market(root, &mut sp, view, assets, &play, step, &mut new_labels),
                 View::Deck => deck(root, &mut sp, view, assets, &play, step, &mut new_labels),
                 View::Army => armies(root, &mut sp, view, assets, step, &mut new_labels),
                 _ => {}
@@ -157,12 +157,14 @@ fn build_stations(
 
 pub type Labels = Vec<(Vec3, String, Color, f32)>;
 
-fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, step: Option<Step>) {
+fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, play: &Play, step: Option<Step>, labels: &mut Labels) {
     let filter = match step {
         Some(Step::Market(f)) => Some(f),
         _ => None,
     };
     let hv = hover_of(&assets.ui.market);
+    let buyer = play.sel.as_ref().and_then(|s| assets.card(&s.config_id));
+    let discount = buyer.and_then(|c| c.parsed.effect.buy_from_market.as_ref()).map(|m| m.discount.clone()).unwrap_or_default();
     for (row, kind) in CardKind::ALL.into_iter().enumerate() {
         let z = (row as f32 - 1.0) * market_mat::ROW_STEP;
         let deck_n = view.market.decks.get(kind.as_str()).map(|d| d.len()).unwrap_or(0);
@@ -174,8 +176,9 @@ fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
         // More cards than the mat has slots overlap instead of running into the discard.
         let step = spread(hand.len(), market_mat::SLOT_STEP * (market_mat::SLOTS - 1) as f32, market_mat::SLOT_STEP);
         for (i, id) in hand.iter().enumerate() {
-            let price = assets.market_price(kind, id).unwrap_or_default();
-            let can = filter.is_some_and(|f| f.is_none_or(|k| k == kind)) && affordable(view, &price);
+            let mut total = buyer.map(|c| c.parsed.cost.clone()).unwrap_or_default();
+            total.add_all(&assets.market_price(kind, id).unwrap_or_default().discounted(&discount));
+            let can = filter.is_some_and(|f| f.is_none_or(|k| k == kind)) && affordable(view, &total);
             let glow = if can { GlowState::Flash } else { GlowState::None };
             let x = market_mat::FIRST_SLOT_X + i as f32 * step;
             let key = CardKey { kind, id: id.clone(), price: kind == CardKind::Action };
@@ -183,6 +186,9 @@ fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
         }
         // Discard pile: top card face up on a stack as tall as the cards below it.
         let Some(discards) = view.market.discards.get(kind.as_str()) else { continue };
+        let label_z = z + H * 0.42;
+        labels.push((Vec3::new(market_mat::DECK_X, 0.3, label_z), format!("Deck · {deck_n}"), GOLD, 13.0));
+        labels.push((Vec3::new(market_mat::DISCARD_X, 0.3, label_z), format!("Discard · {}", discards.len()), GOLD, 13.0));
         let Some(top) = discards.last() else { continue };
         let mut height = 0.0;
         if discards.len() > 1 {

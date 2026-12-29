@@ -7,7 +7,7 @@ use rand::Rng;
 
 use crate::assets::{AssetPack, CardPick, TileTarget, market_targets};
 use crate::map_gen::{expand_units, neutral_army};
-use crate::state::{GameState, PendingEvent, PlayAction, TurnAction, shuffle};
+use crate::state::{GameState, PendingEvent, PlayAction, TurnAction};
 use crate::targeting;
 use crate::types::{
     Army, BuildingInstance, CardInstance, CardKind, HexCoord, Material, NotificationKind, Phase, Resources, Side,
@@ -98,7 +98,7 @@ impl GameState {
                 .get(pick.index)
                 .filter(|id| **id == pick.card_id)
                 .ok_or("that market card is no longer available")?;
-            let price = assets.market_price(pick.kind, id).ok_or("unknown market card")?.discounted(spec.discount);
+            let price = assets.market_price(pick.kind, id).ok_or("unknown market card")?.discounted(&spec.discount);
             cost.add_all(&price);
             let (army, tile) = market_targets(pick.kind);
             if army {
@@ -386,7 +386,7 @@ impl GameState {
         // Market purchase.
         if let (Some(spec), Some(pick)) = (&e.buy_from_market, &a.market) {
             let id = self.market.hands.get_mut(pick.kind.as_str()).unwrap().remove(pick.index);
-            let price = assets.market_price(pick.kind, &id).unwrap_or_default().discounted(spec.discount);
+            let price = assets.market_price(pick.kind, &id).unwrap_or_default().discounted(&spec.discount);
             self.players[p].resources.pay(&price);
             let ctitle = assets.card_face(pick.kind, &id).map(|f| f.0.to_string()).unwrap_or(id.clone());
             match pick.kind {
@@ -790,18 +790,11 @@ impl GameState {
             }
         }
 
-        // Market: discard hands, reshuffle discards into decks, deal fresh hands.
+        // Market: unsold cards go to their section's discard pile, then fresh
+        // hands are dealt. Discards return only once a deck runs out.
         for kind in CardKind::ALL {
-            let key = kind.as_str().to_string();
-            let hand = std::mem::take(self.market.hands.get_mut(&key).unwrap());
-            let discards = std::mem::take(self.market.discards.get_mut(&key).unwrap());
-            let deck = self.market.decks.get_mut(&key).unwrap();
-            deck.extend(hand);
-            deck.extend(discards);
-            let mut pile = std::mem::take(deck);
-            let mut rng = self.rng();
-            shuffle(&mut pile, &mut rng);
-            self.market.decks.insert(key, pile);
+            let hand = std::mem::take(self.market.hands.get_mut(kind.as_str()).unwrap());
+            self.market.discards.get_mut(kind.as_str()).unwrap().extend(hand);
         }
         self.refill_market(assets);
 

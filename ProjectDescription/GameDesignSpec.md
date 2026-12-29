@@ -278,7 +278,7 @@ Effect keys are additive; a card may combine any of them in `[Effect]`.
 | `boosters` | `tier`, `count` | Grant N random cards of a given tier |
 | `store_card` | `slots` | Put a card from hand into the reserved off-hand row |
 | `destroy_from_deck` | `count` | Permanently remove a chosen card from your deck (rare, expensive) |
-| `buy_from_market` | `kind`, `discount` | Buy a Unit/Building/Action card from the shared market |
+| `buy_from_market` | `kind`, `discount` (per material, e.g. `{ wood = 2 }`) | Buy a Unit/Building/Action card from the shared market |
 | `recruit` | `unit_id`, `army` | Add a unit card to an army |
 | `self_destruct` | `true` | One-time bonus card removes itself from the deck after play |
 | `faction_hook` | `id` | Faction-specific behavior (see section 11) |
@@ -319,7 +319,7 @@ Each faction defines `starting_cards` (list of card IDs, default 12 cards **[DEF
 - Shared by all players; three separate decks (Action, Unit, Building), each with its own hand size; visible in the Market view.
 - Buying a card costs its `[Buy]` resources/AP; the bought card animates into the buyer's discard pile, onto owned terrain (building), or into an army (unit).
 - **Simultaneous contention:** if two or more players buy the same market card in the same turn, the server resolves a **dice-off**: each contender rolls, highest wins; ties re-roll until one winner remains. Only the winner pays.
-- At the end of each board round, **all remaining market hand cards are discarded**, then the decks are reshuffled from their discard piles for the next round.
+- At the end of each board round, **all remaining market hand cards are discarded** to their section's discard pile and new hands are dealt. A discard pile is reshuffled into its deck only once that deck runs out.
 - Raccoon-specific cards/buildings/units priced in Salt are included in the same market decks (section 11.1).
 
 ---

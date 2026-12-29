@@ -396,10 +396,10 @@ action("forced_march", "Forced March", 2, "<move> one of your armies up to 3 rev
        play={"ap": 1, "food": 3}, effect={"move": 3}, buy={"food": 4}, view="map", emblem="boot",
        flavor="Sleep is for the victorious.")
 action("recruiting_drum", "Recruiting Drum", 2, "Buy a unit card from the market with each cost reduced by 1. It joins an army on your land.",
-       play={"ap": 1, "food": 1}, effect={"buy_from_market": {"kind": "unit", "discount": 1}}, buy={"food": 3, "wood": 1},
+       play={"ap": 1, "food": 1}, effect={"buy_from_market": {"kind": "unit", "discount": {"food": 1, "wood": 1, "metal": 1, "steel": 1, "salt": 1}}}, buy={"food": 3, "wood": 1},
        view="market", emblem="shield", copies=2, flavor="Boom. Boom. Sign here.")
-action("architects_plans", "Architect's Plans", 2, "Buy a building from the market with each cost reduced by 2 and <build> it on your land.",
-       play={"ap": 1}, effect={"buy_from_market": {"kind": "building", "discount": 2}}, buy={"wood": 3},
+action("architects_plans", "Architect's Plans", 2, "Buy a building from the market with cost of wood reduced by 2 and <build> it on your land.",
+       play={"ap": 1}, effect={"buy_from_market": {"kind": "building", "discount": {"wood": 2}}}, buy={"wood": 3},
        view="market", emblem="house", copies=2, flavor="Measure twice, gnaw once.")
 action("hedgehog_herbalists", "Hedgehog Herbalists", 2, "<heal> every unit in one army by 3 HP and add 2 <supply>.",
        play={"ap": 1, "food": 2}, effect={"heal_army": 3, "supply_army": 2}, buy={"food": 4}, view="army", emblem="mushroom",
@@ -467,8 +467,8 @@ action("brine_barter", "Brine Barter", 1, "Convert 2 <salt> into 2 <wood>, up to
 action("smugglers_run", "Smugglers' Run", 2, "Convert 5 <salt> into 2 <metal>, up to twice.",
        play={"ap": 1}, effect={"convert": {"from": {"salt": 5}, "to": {"metal": 2}, "times": 2}}, buy={"salt": 6},
        emblem="boot", faction="raccoons", flavor="No questions. Especially not 'where from'.")
-action("black_market", "Black Market Deal", 2, "Buy any market card with each cost reduced by 1.",
-       play={"ap": 1, "salt": 3}, effect={"buy_from_market": {"kind": "any", "discount": 1}}, buy={"salt": 6},
+action("black_market", "Black Market Deal", 2, "Buy any market card with each cost of salt reduced by 3.",
+       play={"ap": 1, "salt": 3}, effect={"buy_from_market": {"kind": "any", "discount": {"salt": 3}}}, buy={"salt": 6},
        view="market", emblem="coin", faction="raccoons", flavor="It fell off a cart.")
 action("gilded_bribe", "Gilded Bribe", 3, "<recruit> 2 Weasel Mercenaries into one of your armies.",
        play={"ap": 1, "salt": 10}, effect={"recruit": {"unit": "weasel_mercenaries", "count": 2}}, buy={"salt": 8},
@@ -905,7 +905,7 @@ Everything the game reads at runtime lives here. Add a folder with a
 
 `move`, `explore`, `integrate`, `gain`, `gain_per_tile`, `convert = {from, to, times}`,
 `draw`, `discard`, `boosters = {tier, count}`, `store_card`, `destroy_from_deck`,
-`buy_from_market = {kind, discount}`, `recruit = {unit, count}`, `raise_army`, `build`,
+`buy_from_market = {kind, discount = {wood = 2, ...}}`, `recruit = {unit, count}`, `raise_army`, `build`,
 `heal_army`, `supply_army`, `sell_cards = {to, multiplier}`, `steal`, `purge_clog`,
 `destroy_itself`, `unplayable`, `military`, `faction_hook`.
 
