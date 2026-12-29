@@ -89,7 +89,7 @@ At **end of combat** (after all combats of the board round resolve):
 - Neutral armies follow the same rules: each includes supply units covering at least one attack.
 - At round end every army, wherever it stands, gains the sum of the **positive** `supply` values of its living units.
 - A new army starts with enough for two attacks.
-- Strategies spend supply from the army's stock at execution (removed permanently until refill): Defense = 1 × army supply cost, Attack = 1 ×, Ambush = 1.5 ×, Regroup = 0 + replenishment.
+- Strategies spend supply from the army's stock at execution (removed permanently until refill): Defense = 0.5 × army supply cost (rounded up), Attack = 1 ×, Ambush = 1.5 ×, Regroup = 0 + replenishment.
 - **If an army cannot pay the supply cost of its chosen strategy, it is forced to Regroup** for that combat round.
 - `supply_cost` of an army = sum of the **negative** `supply` values of its living units.
 
@@ -358,7 +358,7 @@ At the beginning of **each combat round**, both sides of the 1v1 secretly select
 **Strategies:**
 | Strategy | Supply cost | Effect |
 |---|---|---|
-| **Defense** | 1 × army supply cost | Takes no offensive action; **retaliates once** when attacked this combat round. |
+| **Defense** | 0.5 × army supply cost, rounded up | Takes no offensive action; **retaliates once** when attacked this combat round. |
 | **Attack** | 1 × army supply cost | Strikes the enemy (melee dice then ranged dice); defender retaliates if it chose Defense/Attack and Ambush did not cancel it. |
 | **Ambush** | 1.5 × army supply cost | Strikes **before Attack damage** in the combat round; if the defender chose Defense, its retaliation is cancelled. |
 | **Regroup** | 0 | Gains the army's supply income once more, up to `max_stock` (neutrals recover at least one attack); **cannot attack or retaliate**; enemy melee may hit your ranged units this combat round. |
@@ -370,7 +370,7 @@ At the beginning of **each combat round**, both sides of the 1v1 secretly select
 1. Retreats execute first (they are declared during strategy selection).
 2. Ambush strikes resolve before Attack strikes, pre-empting the queue for **damage ordering only** (activation still happens in queue order).
 3. On an Attack/Ambush activation: spend supply → roll melee dice, assign melee damage → roll ranged dice, assign ranged damage (targeting rules apply unless defender chose Regroup). If the defender's strategy is Defense, it **retaliates immediately** (melee then ranged) as its action for this round — unless the attacker chose Ambush, which cancels that retaliation. If the defender chose Attack/Ambush, it resolves on its own activation instead.
-4. On a Defense activation: pay its 1 × supply cost **once** (if it has not already paid it by retaliating earlier in this combat round), take no offensive action. Its action is consumed when it retaliates.
+4. On a Defense activation: pay its 0.5 × supply cost **once** (if it has not already paid it by retaliating earlier in this combat round), take no offensive action. Its action is consumed when it retaliates.
 5. On a Regroup activation: replenish supply, no attack, no retaliation, ranged exposed.
 
 The combat round ends when **every army in the fight has acted**. If both sides chose the same strategy, the tile-entry queue breaks the tie. Repeat up to **5 combat rounds**; end early when one side has no armies left on the tile or all its armies have retreated. **Survivors hold the tile**; a defeated side retreats with its surviving units so it can regroup.

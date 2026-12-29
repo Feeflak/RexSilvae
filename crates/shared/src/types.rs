@@ -457,11 +457,13 @@ impl Strategy {
         }
     }
 
-    /// Supply cost given the army's supply cost (spec 3.3): Ambush = 1.5x rounded up.
+    /// Supply cost given the army's supply cost (spec 3.3): Ambush = 1.5x and
+    /// Defense = 0.5x, both rounded up.
     pub fn supply_cost(self, army_cost: i32) -> i32 {
         let c = army_cost.max(0);
         match self {
-            Strategy::Defense | Strategy::Attack { .. } => c,
+            Strategy::Attack { .. } => c,
+            Strategy::Defense => (c + 1) / 2,
             Strategy::Ambush { .. } => (c * 3 + 1) / 2,
             Strategy::Regroup | Strategy::Retreat { .. } => 0,
         }
@@ -520,7 +522,8 @@ mod tests {
     #[test]
     fn ambush_supply_cost_rounds_up() {
         assert_eq!(Strategy::Ambush { target: 0 }.supply_cost(3), 5);
-        assert_eq!(Strategy::Defense.supply_cost(3), 3);
+        assert_eq!(Strategy::Defense.supply_cost(3), 2);
+        assert_eq!(Strategy::Defense.supply_cost(4), 2);
         assert_eq!(Strategy::Regroup.supply_cost(3), 0);
     }
 

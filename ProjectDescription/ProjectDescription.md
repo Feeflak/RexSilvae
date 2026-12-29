@@ -142,7 +142,7 @@ At the beggining of each round you sellect a tactick for each of your armies, it
 The order of moves is defined by the oder of armies entering a tile- defending ones move first.
 
 Strategies are:
-1. Defense: you don't attack an army but you retaliate every attack, it uses 1x the supplie cost of your whole army. 
+1. Defense: you don't attack an army but you retaliate every attack, it uses 0.5x the supplie cost of your whole army (rounded up). 
 2. Attack:  you don't attack an army but you retaliate every attack, it uses 1x the supplie cost of your whole army.
 3. Ambush: stops enemies from retaliation if they have chosen a defense. costs 1.5x the supplies. 
 4. Regroup: give adds supplies equal to the production, you can have at most 2x the production, it makes you vornurable to attacks- enemy melle units can also attack your ranged units and your unit's can't retaliate. 

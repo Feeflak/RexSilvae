@@ -19,7 +19,7 @@ metal = 1
 draw_per_round = 5
 
 [StartingDeck]
-cards = { forge_steel = 1, deep_dig = 2, tunnel_march = 2, scout_the_woods = 1, forage = 2, claim_land = 1, trade_caravan = 2 }
+cards = { forge_steel = 1, deep_dig = 2, tunnel_march = 2, scout_the_woods = 1, forage = 3, claim_land = 1, trade_caravan = 2 }
 
 [StartingArmy]
 units = { mole_miners = 3, badger_baggage = 1 }

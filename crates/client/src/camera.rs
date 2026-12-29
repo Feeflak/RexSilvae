@@ -34,6 +34,23 @@ pub fn station_pos(v: View) -> Vec3 {
     }
 }
 
+/// What a view looks at before any dragging. Stations look slightly below their
+/// centre so the hand doesn't cover the near row.
+fn base_look(v: View) -> Vec3 {
+    match v {
+        View::Map => Vec3::new(0.0, 0.0, 0.6),
+        other => station_pos(other) + Vec3::new(0.0, 0.0, 1.3),
+    }
+}
+
+/// Views on the table that dragging moves between.
+const DRAG_VIEWS: [View; 4] = [View::Map, View::Market, View::Army, View::Deck];
+/// How far the drag can go: the whole table.
+const TABLE_MIN: Vec3 = Vec3::new(-32.0, 0.0, -28.0);
+const TABLE_MAX: Vec3 = Vec3::new(32.0, 0.0, 16.0);
+/// How much nearer another station must be to take over (avoids flickering).
+const HANDOFF: f32 = 1.5;
+
 fn default_dist(cfg: &CameraUi, v: View) -> f32 {
     match v {
         View::Map => cfg.map_distance,
@@ -119,13 +136,35 @@ impl CamRig {
                 (look + Vec3::new(0.0, d * 0.86, d * 0.5), look)
             }
             other => {
-                // Stations look slightly below their centre so the hand doesn't cover the near row.
-                let base = if other == View::Map { Vec3::new(0.0, 0.0, 0.6) } else { station_pos(other) + Vec3::new(0.0, 0.0, 1.3) };
-                let look = base + self.offsets.get(&other).copied().unwrap_or(Vec3::ZERO);
+                let look = base_look(other) + self.offsets.get(&other).copied().unwrap_or(Vec3::ZERO);
                 let d = self.dist(other);
                 (look + Vec3::new(0.0, d * 0.86, d * 0.5), look)
             }
         }
+    }
+
+    /// Drag the camera across the table. The view becomes whichever station is
+    /// nearest, without moving the camera; returns true when it changes.
+    pub fn pan(&mut self, delta: Vec3) -> bool {
+        let old = self.view;
+        if !DRAG_VIEWS.contains(&old) {
+            let off = self.offsets.entry(old).or_default();
+            *off = (*off + delta).clamp(Vec3::splat(-14.0), Vec3::splat(14.0));
+            return false;
+        }
+        let offset = self.offsets.get(&old).copied().unwrap_or(Vec3::ZERO);
+        let look = (base_look(old) + offset + delta).clamp(TABLE_MIN, TABLE_MAX);
+        let near = |v: View| base_look(v).distance(look);
+        let nearest = DRAG_VIEWS.into_iter().min_by(|a, b| near(*a).total_cmp(&near(*b))).unwrap_or(old);
+        let next = if near(nearest) + HANDOFF < near(old) { nearest } else { old };
+        if next != old {
+            // Keep the zoom, and leave the old view centred for next time.
+            self.dists.insert(next, self.dist(old));
+            self.offsets.remove(&old);
+            self.view = next;
+        }
+        self.offsets.insert(next, look - base_look(next));
+        next != old
     }
 
     pub fn go(&mut self, v: View) {
@@ -311,9 +350,9 @@ fn camera_input(
                 if *press_travel > 8.0 {
                     drag.dragged = true;
                     let k = rig.dist(view) * 0.0016 * rig.cfg.pan_speed;
-                    let off = rig.offsets.entry(view).or_default();
-                    off.x = (off.x - delta.x * k).clamp(-14.0, 14.0);
-                    off.z = (off.z - delta.y * k).clamp(-14.0, 14.0);
+                    if rig.pan(Vec3::new(-delta.x * k, 0.0, -delta.y * k)) {
+                        ui.0 += 1;
+                    }
                 }
             }
         }
@@ -350,4 +389,24 @@ fn idle_orbit(time: Res<Time>, mut rig: ResMut<CamRig>) {
     rig.view = View::Overview;
     rig.t = 1.0;
     rig.current = (Vec3::new(a.sin() * 34.0, 24.0, a.cos() * 34.0), Vec3::ZERO);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dragging_reaches_every_station_without_a_jump() {
+        for target in [View::Market, View::Army, View::Deck] {
+            let mut rig = CamRig { view: View::Map, ..default() };
+            let step = (base_look(target) - base_look(View::Map)) / 100.0;
+            for _ in 0..100 {
+                let before = rig.pose(rig.view).1;
+                rig.pan(step);
+                assert!(rig.pose(rig.view).1.distance(before + step) < 1e-3);
+            }
+            assert_eq!(rig.view, target);
+            assert!(!rig.offsets.contains_key(&View::Map));
+        }
+    }
 }

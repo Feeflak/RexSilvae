@@ -13,7 +13,7 @@ faction = "mole_guild"
 ap = 1
 
 [Effect]
-convert = { from = { wood = 2, metal = 2 }, to = { steel = 1 }, times = 2 }
+convert = { from = { wood = 4, metal = 2 }, to = { steel = 1 }, times = 2 }
 
 [Buy]
 metal = 2
