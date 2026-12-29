@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use bevy::image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource};
 use bevy::ui::widget::InlineImage;
@@ -86,21 +87,90 @@ impl ArtCache {
     }
 }
 
+/// Textures still waiting for their mip chain, with the material using each.
+#[derive(Resource, Default)]
+pub struct PendingMipmaps(pub Vec<(Handle<Image>, Option<Handle<StandardMaterial>>)>);
+
+/// Images load without mipmaps, which shimmers badly when drawn small, so build
+/// the chain once each texture arrives.
+pub fn mipmap_textures(mut pending: ResMut<PendingMipmaps>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    if pending.0.is_empty() {
+        return;
+    }
+    pending.0.retain(|(texture, material)| {
+        let Some(mut image) = images.get_mut(texture) else { return true };
+        add_mipmaps(&mut image);
+        // Re-prepare the material so it binds the new texture.
+        if let Some(material) = material {
+            let _ = mats.get_mut(material);
+        }
+        false
+    });
+}
+
+/// Append box-filtered mip levels to an RGBA8 image. Colours are weighted by
+/// alpha so that transparent pixels do not darken edges.
+pub fn add_mipmaps(image: &mut Image) {
+    let (mut w, mut h) = (image.width() as usize, image.height() as usize);
+    if image.texture_descriptor.mip_level_count > 1 {
+        return;
+    }
+    let Some(data) = image.data.as_mut().filter(|d| d.len() == w * h * 4) else { return };
+    let (mut start, mut levels) = (0, 1);
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        for y in 0..nh {
+            for x in 0..nw {
+                let (x0, x1) = ((2 * x).min(w - 1), (2 * x + 1).min(w - 1));
+                let (y0, y1) = ((2 * y).min(h - 1), (2 * y + 1).min(h - 1));
+                let (mut sum, mut alpha) = ([0u32; 3], 0u32);
+                for at in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| start + (y * w + x) * 4) {
+                    let a = data[at + 3] as u32;
+                    for c in 0..3 {
+                        sum[c] += data[at + c] as u32 * a;
+                    }
+                    alpha += a;
+                }
+                for c in sum {
+                    data.push(((c + alpha / 2) / alpha.max(1)) as u8);
+                }
+                data.push(((alpha + 2) / 4) as u8);
+            }
+        }
+        start += w * h * 4;
+        (w, h) = (nw, nh);
+        levels += 1;
+    }
+    image.texture_descriptor.mip_level_count = levels;
+}
+
+/// Load a picture with smooth (trilinear, anisotropic) sampling and mipmaps.
+pub fn load_smooth(commands: &mut Commands, server: &AssetServer, path: String, material: Option<Handle<StandardMaterial>>) -> Handle<Image> {
+    let handle: Handle<Image> = server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.sampler = smooth_sampler()).load(path);
+    let entry = (handle.clone(), material);
+    commands.queue(move |world: &mut World| world.get_resource_or_init::<PendingMipmaps>().0.push(entry));
+    handle
+}
+
+pub fn smooth_sampler() -> ImageSampler {
+    let mut sampler = ImageSamplerDescriptor::linear();
+    sampler.set_anisotropic_filter(8);
+    ImageSampler::Descriptor(sampler)
+}
+
 pub fn setup_theme(mut commands: Commands, server: Res<AssetServer>, root: Res<AssetsRoot>) {
     let font = |name: &str| -> Handle<Font> {
         let p = format!("ui/fonts/{name}");
         if root.exists(&p) { server.load(p) } else { Handle::default() }
     };
-    commands.insert_resource(Fonts {
-        regular: font("DejaVuSans.ttf"),
-        bold: font("DejaVuSans-Bold.ttf"),
-        serif: font("DejaVuSerif-Bold.ttf"),
-    });
+    // One face for everything: see `tools/make_font.py`.
+    let game = font("RexSilvaeDisplay.ttf");
+    commands.insert_resource(Fonts { regular: game.clone(), bold: game.clone(), serif: game });
     let mut icons = Icons::default();
     for name in ["ap", "food", "wood", "metal", "steel", "salt", "draw", "supply", "hp", "star", "win", "move", "recruit", "build", "explore", "integrate", "destroyed", "discard", "store", "heal"] {
         let p = format!("ui/icons/{name}.png");
         if root.exists(&p) {
-            icons.map.insert(name.to_string(), server.load(p));
+            icons.map.insert(name.to_string(), load_smooth(&mut commands, &server, p, None));
         }
     }
     commands.insert_resource(icons);

@@ -27,7 +27,6 @@ impl Plugin for BoardPlugin {
         app.init_resource::<Highlights>()
             .init_resource::<BoardCache>()
             .add_systems(Startup, (setup_meshes, setup_table).chain())
-            .add_systems(Update, mipmap_textures)
             .add_systems(
                 Update,
                 (sync_board, animate_flips, animate_pop, animate_highlights, position_labels)
@@ -238,32 +237,16 @@ const TABLE_SIZE: Vec2 = Vec2::new(84.0, 62.0);
 /// World units covered by one repeat of the table texture.
 const TABLE_TILE: f32 = 16.0;
 
-/// Textures still waiting for their mip chain, with the material using each.
-#[derive(Resource, Default)]
-struct PendingMipmaps(Vec<(Handle<Image>, Handle<StandardMaterial>)>);
-
 /// The printed market mat (rendered from `MarketBackground.svg`).
 fn market_material(commands: &mut Commands, mats: &mut Assets<StandardMaterial>, server: &AssetServer, root: &AssetsRoot) -> Handle<StandardMaterial> {
-    let texture: Option<Handle<Image>> = root.exists("market_background.png").then(|| {
-        server
-            .load_builder()
-            .with_settings(|s: &mut ImageLoaderSettings| {
-                let mut sampler = ImageSamplerDescriptor::linear();
-                sampler.set_anisotropic_filter(8);
-                s.sampler = ImageSampler::Descriptor(sampler);
-            })
-            .load("market_background.png")
-    });
     // Unlit, so the printed colours come out as drawn.
-    let material = mats.add(StandardMaterial {
-        base_color: if texture.is_some() { Color::WHITE } else { Color::srgb(0.29, 0.35, 0.27) },
-        base_color_texture: texture.clone(),
-        unlit: true,
-        ..default()
-    });
-    if let Some(texture) = texture {
-        let entry = (texture, material.clone());
-        commands.queue(move |world: &mut World| world.get_resource_or_init::<PendingMipmaps>().0.push(entry));
+    let material = mats.add(StandardMaterial { base_color: Color::srgb(0.29, 0.35, 0.27), unlit: true, ..default() });
+    if root.exists("market_background.png") {
+        let texture = load_smooth(commands, server, "market_background.png".into(), Some(material.clone()));
+        if let Some(mut m) = mats.get_mut(&material) {
+            m.base_color = Color::WHITE;
+            m.base_color_texture = Some(texture);
+        }
     }
     material
 }
@@ -299,51 +282,9 @@ fn table_material(commands: &mut Commands, mats: &mut Assets<StandardMaterial>, 
         uv_transform: Affine2::from_scale(TABLE_SIZE / TABLE_TILE),
         ..default()
     });
-    let entries: Vec<_> = pending.into_iter().map(|h| (h, material.clone())).collect();
+    let entries: Vec<_> = pending.into_iter().map(|h| (h, Some(material.clone()))).collect();
     commands.queue(move |world: &mut World| world.get_resource_or_init::<PendingMipmaps>().0.extend(entries));
     material
-}
-
-/// Images load without mipmaps, which shimmers badly when zoomed out, so build
-/// the chain once each texture arrives.
-fn mipmap_textures(pending: Option<ResMut<PendingMipmaps>>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<StandardMaterial>>) {
-    let Some(mut pending) = pending else { return };
-    if pending.0.is_empty() {
-        return;
-    }
-    pending.0.retain(|(texture, material)| {
-        let Some(mut image) = images.get_mut(texture) else { return true };
-        add_mipmaps(&mut image);
-        // Re-prepare the material so it binds the new texture.
-        let _ = mats.get_mut(material);
-        false
-    });
-}
-
-/// Append box-filtered mip levels to an RGBA8 image.
-fn add_mipmaps(image: &mut Image) {
-    let (mut w, mut h) = (image.width() as usize, image.height() as usize);
-    if image.texture_descriptor.mip_level_count > 1 {
-        return;
-    }
-    let Some(data) = image.data.as_mut().filter(|d| d.len() == w * h * 4) else { return };
-    let (mut start, mut levels) = (0, 1);
-    while w > 1 || h > 1 {
-        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        for y in 0..nh {
-            for x in 0..nw {
-                for c in 0..4 {
-                    let at = |dx: usize, dy: usize| data[start + ((2 * y + dy).min(h - 1) * w + (2 * x + dx).min(w - 1)) * 4 + c] as u32;
-                    let sum = at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1);
-                    data.push(((sum + 2) / 4) as u8);
-                }
-            }
-        }
-        start += w * h * 4;
-        (w, h) = (nw, nh);
-        levels += 1;
-    }
-    image.texture_descriptor.mip_level_count = levels;
 }
 
 fn setup_table(
@@ -352,6 +293,7 @@ fn setup_table(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut cache: ResMut<BoardCache>,
     mut meshes: ResMut<Assets<Mesh>>,
+    fonts: Res<Fonts>,
     server: Res<AssetServer>,
     root: Res<AssetsRoot>,
 ) {
@@ -415,6 +357,7 @@ fn setup_table(
             BorderColor::all(Color::NONE),
             GlobalZIndex(-5),
             Text::new(title),
+            font(&fonts.bold, 20.0),
             TextColor(GOLD),
         ));
     }

@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 import generate_assets as g
 
 # Same shape as a card (158 x 232), so the emblem is not stretched.
-W, H = 316, 464
+W, H = 632, 928
 CREAM = "#e8dfc0"
 KINDS = {"action_cards": "#3b5a40", "unit_cards": "#6a3b3b", "building_cards": "#3b4a7a"}
 
@@ -42,7 +42,7 @@ def main() -> None:
         base = g.hexrgb(colour)
         canvas = g.Canvas(W, H)
         canvas.gradient(base, base)
-        canvas.lowpoly(base, random.Random(folder), cell=34, jitter=0.1)
+        canvas.lowpoly(base, random.Random(folder), cell=68, jitter=0.1)
         with tempfile.TemporaryDirectory() as tmp:
             background = Path(tmp) / "background.png"
             canvas.save(background)
@@ -50,11 +50,11 @@ def main() -> None:
             subprocess.run([
                 "magick", str(background),
                 # Cream frame just inside the card edge.
-                "-fill", "none", "-stroke", CREAM, "-strokewidth", "4",
-                "-draw", f"roundrectangle 16,16 {W - 17},{H - 17} 16,16",
+                "-fill", "none", "-stroke", CREAM, "-strokewidth", "8",
+                "-draw", f"roundrectangle 32,32 {W - 33},{H - 33} 32,32",
                 # The emblem, whatever its own colours, in cream.
                 "(", "-background", "none", "-density", "600", str(svgs[0]),
-                "-resize", "200x200", "-channel", "RGB", "-fill", CREAM, "-colorize", "100", "+channel", ")",
+                "-resize", "400x400", "-channel", "RGB", "-fill", CREAM, "-colorize", "100", "+channel", ")",
                 "-gravity", "center", "-composite", "-strip", str(out),
             ], check=True)
             print(f"{folder}: {svgs[0].name} -> {out.name}")

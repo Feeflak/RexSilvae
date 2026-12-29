@@ -220,7 +220,7 @@ def tile_texture(path: Path, color: str, seed: str, features: list[str], size=19
     c.save(path)
 
 
-def icon(path: Path, emblem: str, color: str, size=64):
+def icon(path: Path, emblem: str, color: str, size=128):
     if path.exists() and not FORCE:
         return
     c = Canvas(size, size)

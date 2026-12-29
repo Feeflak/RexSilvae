@@ -267,9 +267,10 @@ fn main() {
         .init_resource::<Client>()
         .init_resource::<UiVersion>()
         .init_resource::<theme::ArtCache>()
+        .init_resource::<theme::PendingMipmaps>()
         .add_systems(PreStartup, theme::setup_theme)
         .add_systems(PreUpdate, net_system)
-        .add_systems(Update, (resolve_clicks, theme::flash_system, hover_brighten))
+        .add_systems(Update, (resolve_clicks, theme::flash_system, theme::mipmap_textures, hover_brighten))
         .add_plugins((
             connect::ConnectPlugin,
             camera::CameraPlugin,

@@ -11,7 +11,9 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::render::render_resource::TextureFormat;
+use bevy::render::render_resource::{TextureDimension, TextureFormat};
+use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
+use bevy::window::PrimaryWindow;
 use rexsilvae_shared::types::CardKind;
 
 use crate::cards::{CARD_H, CARD_W, CardLook, Ctx, spawn_card};
@@ -21,37 +23,89 @@ use crate::Client;
 /// Card size in world units (same aspect as the UI card).
 pub const W: f32 = 1.0;
 pub const H: f32 = W * CARD_H / CARD_W;
-const TEX_SCALE: f32 = 2.0;
 /// Corner radius of a card face (matches `spawn_card`).
 const CORNER: f32 = 10.0 / CARD_W * W;
 /// Width of the highlight border around a card.
 const FRAME: f32 = 0.045;
 
-/// Flat ring following the outline of a rounded rectangle, facing +Y.
-fn rounded_frame(size: Vec2, radius: f32, width: f32) -> Mesh {
+/// Points around a rounded rectangle centred on the origin, `STEPS` per corner.
+fn rounded_outline(size: Vec2, radius: f32) -> Vec<(Vec2, Vec2)> {
     const STEPS: u32 = 8;
     let centre = size / 2.0 - Vec2::splat(radius);
-    let (mut pos, mut idx) = (Vec::new(), Vec::new());
+    let mut points = Vec::new();
     for (quadrant, sign) in [Vec2::new(1.0, 1.0), Vec2::new(-1.0, 1.0), Vec2::new(-1.0, -1.0), Vec2::new(1.0, -1.0)].into_iter().enumerate() {
         for step in 0..=STEPS {
             let a = (quadrant as f32 + step as f32 / STEPS as f32) * std::f32::consts::FRAC_PI_2;
-            for r in [radius, radius + width] {
-                let p = centre * sign + Vec2::from_angle(a) * r;
-                pos.push([p.x, 0.0, p.y]);
-            }
+            let out = Vec2::from_angle(a);
+            points.push((centre * sign + out * radius, out));
         }
     }
-    let pairs = pos.len() as u32 / 2;
+    points
+}
+
+/// Triangle mesh from `(position, normal, uv)` vertices.
+fn mesh(vertices: Vec<(Vec3, Vec3, Vec2)>, indices: Vec<u32>) -> Mesh {
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vertices.iter().map(|v| v.0).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vertices.iter().map(|v| v.1).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vertices.iter().map(|v| v.2).collect::<Vec<_>>())
+        .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Append a rounded rectangle at height `y`, facing up or down.
+fn push_cap(vertices: &mut Vec<(Vec3, Vec3, Vec2)>, indices: &mut Vec<u32>, size: Vec2, radius: f32, y: f32, up: bool) {
+    let normal = if up { Vec3::Y } else { -Vec3::Y };
+    let outline = rounded_outline(size, radius);
+    let (first, n) = (vertices.len() as u32, outline.len() as u32);
+    vertices.push((Vec3::new(0.0, y, 0.0), normal, Vec2::splat(0.5)));
+    vertices.extend(outline.iter().map(|(p, _)| (Vec3::new(p.x, y, p.y), normal, *p / size + 0.5)));
+    for i in 0..n {
+        let (a, b) = (first + 1 + i, first + 1 + (i + 1) % n);
+        indices.extend(if up { [first, b, a] } else { [first, a, b] });
+    }
+}
+
+/// A flat card face with rounded corners, facing +Y.
+fn rounded_face(size: Vec2, radius: f32) -> Mesh {
+    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    push_cap(&mut vertices, &mut indices, size, radius, 0.0, true);
+    mesh(vertices, indices)
+}
+
+/// A card-shaped slab: rounded rectangle with thickness, for piles.
+fn rounded_slab(size: Vec2, radius: f32, thickness: f32) -> Mesh {
+    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    let h = thickness / 2.0;
+    push_cap(&mut vertices, &mut indices, size, radius, h, true);
+    push_cap(&mut vertices, &mut indices, size, radius, -h, false);
+    let outline = rounded_outline(size, radius);
+    let (first, n) = (vertices.len() as u32, outline.len() as u32);
+    for (p, out) in outline {
+        let normal = Vec3::new(out.x, 0.0, out.y);
+        vertices.push((Vec3::new(p.x, h, p.y), normal, Vec2::ZERO));
+        vertices.push((Vec3::new(p.x, -h, p.y), normal, Vec2::ZERO));
+    }
+    for i in 0..n {
+        let (a, b) = (first + 2 * i, first + 2 * ((i + 1) % n));
+        indices.extend([a, b, a + 1, a + 1, b, b + 1]);
+    }
+    mesh(vertices, indices)
+}
+
+/// Flat ring following the outline of a rounded rectangle, facing +Y.
+fn rounded_frame(size: Vec2, radius: f32, width: f32) -> Mesh {
+    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    for (p, out) in rounded_outline(size, radius) {
+        for p in [p, p + out * width] {
+            vertices.push((Vec3::new(p.x, 0.0, p.y), Vec3::Y, Vec2::ZERO));
+        }
+    }
+    let pairs = vertices.len() as u32 / 2;
     for i in 0..pairs {
         let (a, b) = (2 * i, 2 * ((i + 1) % pairs));
-        idx.extend([a, b, a + 1, a + 1, b, b + 1]);
+        indices.extend([a, b, a + 1, a + 1, b, b + 1]);
     }
-    let n = pos.len();
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; n])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0]; n])
-        .with_inserted_indices(Indices::U32(idx))
+    mesh(vertices, indices)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -67,6 +121,10 @@ pub struct CardTextures {
     map: HashMap<CardKey, Handle<Image>>,
     pending: Vec<(CardKey, Handle<Image>)>,
     mats: HashMap<(AssetId<Image>, bool), Handle<StandardMaterial>>,
+    /// Texture pixels per card layout pixel, chosen from the screen size.
+    scale: Option<f32>,
+    /// Faces read back from the GPU, waiting to replace their render targets.
+    captured: Vec<(Handle<Image>, Image)>,
 }
 
 #[derive(Resource)]
@@ -74,6 +132,8 @@ pub struct CardAssets {
     pub face: Handle<Mesh>,
     pub glow: Handle<Mesh>,
     pub slab: Handle<Mesh>,
+    /// Rounded card-shaped slab for piles.
+    pub stack: Handle<Mesh>,
     pub back_mats: HashMap<CardKind, Handle<StandardMaterial>>,
     pub glow_mat: Handle<StandardMaterial>,
     pub select_mat: Handle<StandardMaterial>,
@@ -110,6 +170,8 @@ struct RenderJob {
     root: Entity,
     frames: u32,
     waits: Vec<UntypedHandle>,
+    target: Handle<Image>,
+    capturing: bool,
 }
 
 pub struct Card3dPlugin;
@@ -118,7 +180,7 @@ impl Plugin for Card3dPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CardTextures>()
             .add_systems(Startup, setup_card_assets)
-            .add_systems(Update, (start_render_jobs, finish_render_jobs, animate_cards, animate_glow));
+            .add_systems(Update, (choose_texture_scale, start_render_jobs, finish_render_jobs, apply_captures, animate_cards, animate_glow).chain());
     }
 }
 
@@ -127,19 +189,23 @@ fn setup_card_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, m
     let mut pile_mats = HashMap::new();
     let mut back_mats = HashMap::new();
     for (k, folder, c) in [(CardKind::Action, "action_cards", "#3b5a40"), (CardKind::Unit, "unit_cards", "#6a3b3b"), (CardKind::Building, "building_cards", "#3b4a7a")] {
-        let back = root.art(folder, "reverse_art.png").map(|p| server.load(p));
-        back_mats.insert(k, mats.add(StandardMaterial {
-            base_color: if back.is_some() { Color::WHITE } else { hex_color(c) },
-            base_color_texture: back,
-            unlit: true,
-            ..default()
-        }));
+        let material = mats.add(StandardMaterial { base_color: hex_color(c), unlit: true, ..default() });
+        if let Some(path) = root.art(folder, "reverse_art.png") {
+            let back = load_smooth(&mut commands, &server, path, Some(material.clone()));
+            if let Some(mut m) = mats.get_mut(&material) {
+                m.base_color = Color::WHITE;
+                m.base_color_texture = Some(back);
+            }
+        }
+        back_mats.insert(k, material);
         pile_mats.insert(k, mats.add(StandardMaterial { base_color: hex_color(c), perceptual_roughness: 0.8, ..default() }));
     }
     commands.insert_resource(CardAssets {
-        face: meshes.add(Plane3d::new(Vec3::Y, Vec2::new(W / 2.0, H / 2.0))),
+        // Slightly rounder than the texture, so its transparent corners are cut off.
+        face: meshes.add(rounded_face(Vec2::new(W, H), CORNER * 1.06)),
         glow: meshes.add(rounded_frame(Vec2::new(W, H), CORNER, FRAME)),
         slab: meshes.add(Cuboid::new(W * 0.96, 0.012, H * 0.96)),
+        stack: meshes.add(rounded_slab(Vec2::new(W, H) * 0.96, CORNER * 0.96, 0.012)),
         back_mats,
         glow_mat: mats.add(unlit(FLASH)),
         select_mat: mats.add(unlit(Color::WHITE)),
@@ -154,7 +220,12 @@ impl CardTextures {
         if let Some(h) = self.map.get(&key) {
             return h.clone();
         }
-        let image = Image::new_target_texture((CARD_W * TEX_SCALE) as u32, (CARD_H * TEX_SCALE) as u32, TextureFormat::Rgba8UnormSrgb, None);
+        let scale = self.scale.unwrap_or(2.0);
+        let mut image = Image::new_target_texture((CARD_W * scale) as u32, (CARD_H * scale) as u32, TextureFormat::Rgba8UnormSrgb, None);
+        // Paper colour until the face has been drawn, rather than a black flash.
+        let paper = PAPER.to_srgba().to_u8_array();
+        image.data.iter_mut().for_each(|d| d.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&paper)));
+        image.sampler = smooth_sampler();
         let h = images.add(image);
         self.map.insert(key.clone(), h.clone());
         self.pending.push((key, h.clone()));
@@ -169,7 +240,6 @@ impl CardTextures {
                     base_color: if dim { Color::srgb(0.45, 0.45, 0.45) } else { Color::WHITE },
                     base_color_texture: Some(tex.clone()),
                     unlit: true,
-                    alpha_mode: AlphaMode::Mask(0.5),
                     ..default()
                 })
             })
@@ -239,7 +309,7 @@ impl Spawn3d<'_> {
                 for i in 0..layers {
                     let jitter = ((i * 37 % 11) as f32 - 5.0) * 0.004;
                     p.spawn((
-                        Mesh3d(self.ca.slab.clone()),
+                        Mesh3d(self.ca.stack.clone()),
                         MeshMaterial3d(mat.clone()),
                         Transform::from_xyz(jitter, 0.006 + i as f32 * 0.016, -jitter).with_rotation(Quat::from_rotation_y(jitter * 2.0)),
                     ));
@@ -252,7 +322,7 @@ impl Spawn3d<'_> {
                     ));
                 } else {
                     // Empty slot outline.
-                    p.spawn((Mesh3d(self.ca.slab.clone()), MeshMaterial3d(self.ca.slot_mat.clone()), Transform::from_scale(Vec3::new(1.0, 0.1, 1.0))));
+                    p.spawn((Mesh3d(self.ca.stack.clone()), MeshMaterial3d(self.ca.slot_mat.clone()), Transform::from_scale(Vec3::new(1.0, 0.1, 1.0))));
                 }
             })
             .id()
@@ -274,28 +344,29 @@ fn start_render_jobs(
     jobs: Query<(), With<RenderJob>>,
 ) {
     let (Some(fonts), Some(icons), Some(assets)) = (fonts, icons, client.assets.as_deref()) else { return };
-    let budget = 24usize.saturating_sub(jobs.iter().count());
+    let budget = 8usize.saturating_sub(jobs.iter().count());
     let take = budget.min(tex.pending.len());
     let batch: Vec<_> = tex.pending.drain(..take).collect();
+    let scale = tex.scale.unwrap_or(2.0);
     for (i, (key, image)) in batch.into_iter().enumerate() {
         let cam = commands
             .spawn((
                 Camera2d,
                 Camera { order: -100 - i as isize, clear_color: ClearColorConfig::Custom(Color::NONE), ..default() },
-                RenderTarget::Image(image.into()),
+                RenderTarget::Image(image.clone().into()),
             ))
             .id();
         let mut ctx = Ctx { fonts: &fonts, icons: &icons, assets, art: &mut art, server: &server, root: &root_dir };
         let root = commands
-            .spawn((Node { width: px(CARD_W * TEX_SCALE), height: px(CARD_H * TEX_SCALE), ..default() }, UiTargetCamera(cam), BackgroundColor(Color::NONE)))
+            .spawn((Node { width: px(CARD_W * scale), height: px(CARD_H * scale), ..default() }, UiTargetCamera(cam), BackgroundColor(Color::NONE)))
             .with_children(|r| {
-                spawn_card(r, &mut ctx, key.kind, &key.id, CardLook { scale: TEX_SCALE, show_price: key.price, ..default() }, ());
+                spawn_card(r, &mut ctx, key.kind, &key.id, CardLook { scale, show_price: key.price, ..default() }, ());
             })
             .id();
         let mut waits: Vec<UntypedHandle> = vec![fonts.regular.clone().untyped(), fonts.bold.clone().untyped()];
         waits.extend(icons.map.values().map(|h| h.clone().untyped()));
         waits.extend(art.map.values().map(|h| h.clone().untyped()));
-        commands.entity(cam).insert(RenderJob { root, frames: 0, waits });
+        commands.entity(cam).insert(RenderJob { root, frames: 0, waits, target: image, capturing: false });
     }
 }
 
@@ -305,11 +376,55 @@ fn finish_render_jobs(mut commands: Commands, server: Res<AssetServer>, mut jobs
         let loaded = job.waits.iter().all(|h| {
             !matches!(server.get_load_state(h.id()), Some(bevy::asset::LoadState::Loading) | Some(bevy::asset::LoadState::NotLoaded))
         });
-        // Keep rendering a few frames after everything is loaded, then freeze the texture.
-        if (loaded && job.frames > 4) || job.frames > 600 {
-            commands.entity(job.root).despawn();
-            commands.entity(cam).despawn();
+        // Keep rendering a few frames after everything is loaded, then read the
+        // picture back so it can be given mipmaps.
+        if !job.capturing && ((loaded && job.frames > 4) || job.frames > 600) {
+            job.capturing = true;
+            let (root, target) = (job.root, job.target.clone());
+            commands.spawn(Screenshot::image(target.clone())).observe(move |shot: On<ScreenshotCaptured>, mut commands: Commands, mut tex: ResMut<CardTextures>| {
+                commands.entity(root).despawn();
+                commands.entity(cam).despawn();
+                tex.captured.push((target.clone(), shot.image.clone()));
+            });
         }
+    }
+}
+
+/// Swap finished render targets for ordinary mipmapped textures. Runs a frame
+/// after the capture, once the camera that drew into the target is gone.
+fn apply_captures(mut tex: ResMut<CardTextures>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    if tex.captured.is_empty() {
+        return;
+    }
+    for (handle, shot) in std::mem::take(&mut tex.captured) {
+        let size = shot.texture_descriptor.size;
+        let Some(data) = shot.data else { continue };
+        let mut image = Image::new(size, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+        image.sampler = smooth_sampler();
+        add_mipmaps(&mut image);
+        if let Err(e) = images.insert(handle.id(), image) {
+            warn!("card texture: {e}");
+        }
+        for dim in [false, true] {
+            if let Some(material) = tex.mats.get(&(handle.id(), dim)) {
+                let _ = mats.get_mut(material);
+            }
+        }
+    }
+}
+
+/// Draw card faces at about the size they appear on this screen: a hovered hand
+/// card covers roughly a third of the window height.
+fn choose_texture_scale(mut tex: ResMut<CardTextures>, window: Query<&Window, With<PrimaryWindow>>) {
+    if tex.scale.is_some() {
+        return;
+    }
+    let Ok(window) = window.single() else { return };
+    let height = window.physical_height() as f32;
+    // Browsers (often phones) get less texture memory.
+    let max = if cfg!(target_arch = "wasm32") { 3.0 } else { 4.0 };
+    if height > 0.0 {
+        tex.scale = Some((height * 0.36 / CARD_H).ceil().clamp(2.0, max));
     }
 }
 
