@@ -150,6 +150,9 @@ EMBLEMS = {
     "coin": [[(math.cos(t * math.tau / 16) * 0.85, math.sin(t * math.tau / 16) * 0.85) for t in range(16)]],
     "crystal": [[(0, -1), (0.55, -0.3), (0.35, 0.9), (-0.35, 0.9), (-0.55, -0.3)]],
     "eye": [[(math.cos(t * math.tau / 20) * 0.95, math.sin(t * math.tau / 20) * 0.5) for t in range(20)]],
+    "discard": [[(-0.3, -0.9), (0.3, -0.9), (0.3, 0.05), (0.8, 0.05), (0, 0.95), (-0.8, 0.05), (-0.3, 0.05)]],
+    "chest": [[(-0.9, -0.6), (0.9, -0.6), (0.9, -0.2), (-0.9, -0.2)], [(-0.8, -0.05), (0.8, -0.05), (0.8, 0.75), (-0.8, 0.75)]],
+    "cross": [[(-0.3, -0.9), (0.3, -0.9), (0.3, 0.9), (-0.3, 0.9)], [(-0.9, -0.3), (0.9, -0.3), (0.9, 0.3), (-0.9, 0.3)]],
     "boot": [[(-0.5, -0.9), (0.1, -0.9), (0.1, 0.3), (0.9, 0.5), (0.9, 0.9), (-0.5, 0.9)]],
     "flag": [[(-0.7, -0.9), (-0.55, -0.9), (-0.55, 1), (-0.7, 1)], [(-0.55, -0.9), (0.85, -0.6), (-0.55, -0.15)]],
     "scroll": [[(-0.8, -0.6), (0.8, -0.6), (0.8, 0.6), (-0.8, 0.6)]],
@@ -799,7 +802,10 @@ min_production = 2
     icons = {"ap": ("bolt", "#f1c40f"), "food": ("mushroom", "#e67e22"), "wood": ("tree", "#a9744f"),
              "metal": ("anvil", "#aab7b8"), "steel": ("crystal", "#5dade2"), "salt": ("crystal", "#f5f0e6"),
              "draw": ("scroll", "#48c9b0"), "supply": ("house", "#bb8fce"), "hp": ("shield", "#e74c3c"),
-             "star": ("star", "#f7dc6f"), "win": ("star", "#d4ac0d")}
+             "star": ("star", "#f7dc6f"), "win": ("star", "#d4ac0d"),
+             "move": ("boot", "#a3e4d7"), "recruit": ("flag", "#f1948a"), "build": ("house", "#d4ac0d"),
+             "explore": ("eye", "#f8c471"), "integrate": ("flag", "#58d68d"), "destroyed": ("skull", "#e74c3c"),
+             "discard": ("discard", "#e74c3c"), "store": ("chest", "#85c1e9"), "heal": ("cross", "#82e0aa")}
     for name, (emb, col) in icons.items():
         icon(ROOT / f"ui/icons/{name}.png", emb, col)
 

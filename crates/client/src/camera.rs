@@ -53,6 +53,9 @@ pub struct CamRig {
     t: f32,
     dur: f32,
     current: (Vec3, Vec3),
+    /// Destination of the running transition; eases toward `pose(view)` so that
+    /// zooming or dragging mid-flight never snaps the camera.
+    goal: (Vec3, Vec3),
     /// View to restore after combat / round-end animations.
     pub resume: View,
     pub anim_speed: f32,
@@ -71,6 +74,7 @@ impl Default for CamRig {
             t: 1.0,
             dur: 1.0,
             current: (Vec3::new(0.0, 40.0, 30.0), Vec3::ZERO),
+            goal: (Vec3::new(0.0, 40.0, 30.0), Vec3::ZERO),
             resume: View::Map,
             anim_speed: 1.0,
             cfg: CameraUi::default(),
@@ -105,11 +109,17 @@ impl CamRig {
         if v == self.view && self.t >= 1.0 {
             return;
         }
-        self.from = self.current;
         self.view = v;
-        self.t = 0.0;
+        self.restart();
         let dist = self.from.1.distance(self.pose(v).1);
         self.dur = (0.6 + dist / 30.0).min(1.6) * self.cfg.transition_time.max(0.05);
+    }
+
+    /// Fly from wherever the camera is now to the current view's pose.
+    fn restart(&mut self) {
+        self.from = self.current;
+        self.goal = self.pose(self.view);
+        self.t = 0.0;
     }
 
     pub fn moving(&self) -> bool {
@@ -185,7 +195,7 @@ fn follow_phase(client: Res<Client>, mut rig: ResMut<CamRig>, mut ui: ResMut<UiV
                     ui.0 += 1;
                 } else if rig.combat_tile != c.tile {
                     rig.combat_tile = c.tile;
-                    rig.t = 0.0;
+                    rig.restart();
                 }
             }
         }
@@ -258,7 +268,6 @@ fn camera_input(
                     return;
                 }
                 rig.dists.insert(view, d);
-                rig.t = rig.t.max(0.999);
             }
             let mut delta = Vec2::ZERO;
             if buttons.pressed(MouseButton::Left) && !over_ui {
@@ -274,7 +283,6 @@ fn camera_input(
                     let off = rig.offsets.entry(view).or_default();
                     off.x = (off.x - delta.x * k).clamp(-14.0, 14.0);
                     off.z = (off.z - delta.y * k).clamp(-14.0, 14.0);
-                    rig.t = rig.t.max(0.999);
                 }
             }
         }
@@ -288,16 +296,18 @@ fn ease(t: f32) -> f32 {
 fn animate_camera(time: Res<Time>, mut rig: ResMut<CamRig>, mut cam: Query<&mut Transform, With<MainCamera>>) {
     let Ok(mut tf) = cam.single_mut() else { return };
     let target = rig.pose(rig.view);
+    let k = (time.delta_secs() * 12.0).min(1.0);
     if rig.t < 1.0 {
+        rig.goal = (rig.goal.0.lerp(target.0, k), rig.goal.1.lerp(target.1, k));
+        let goal = rig.goal;
         rig.t = (rig.t + time.delta_secs() * rig.anim_speed / rig.dur).min(1.0);
         let e = ease(rig.t);
         let (fp, fl) = rig.from;
-        let travel = fl.distance(target.1);
+        let travel = fl.distance(goal.1);
         // Arc upward mid-flight: the "unzoom, pan, zoom in" move.
         let lift = (std::f32::consts::PI * rig.t).sin() * (travel * 0.45).min(14.0);
-        rig.current = (fp.lerp(target.0, e) + Vec3::Y * lift, fl.lerp(target.1, e));
+        rig.current = (fp.lerp(goal.0, e) + Vec3::Y * lift, fl.lerp(goal.1, e));
     } else {
-        let k = (time.delta_secs() * 12.0).min(1.0);
         rig.current = (rig.current.0.lerp(target.0, k), rig.current.1.lerp(target.1, k));
     }
     let (pos, look) = rig.current;

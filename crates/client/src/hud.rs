@@ -3,6 +3,7 @@
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use rexsilvae_shared::assets::{AssetPack, TileTarget};
 use rexsilvae_shared::state::{GameView, TurnAction};
 use rexsilvae_shared::types::{CardKind, Material, NotificationKind, Phase, Side, TileState};
@@ -39,6 +40,7 @@ impl Plugin for HudPlugin {
 #[derive(Resource, Default)]
 pub struct HudState {
     pub show_log: bool,
+    pub show_settings: bool,
     /// Seconds left of the round-start deal animation.
     deal: f32,
     deal_return: Option<View>,
@@ -196,6 +198,12 @@ fn hud_actions(mut actions: MessageReader<UiAction>, mut hud: ResMut<HudState>, 
         match a {
             UiAction::ToggleLog => {
                 hud.show_log = !hud.show_log;
+                hud.show_settings = false;
+                ui.0 += 1;
+            }
+            UiAction::ToggleSettings => {
+                hud.show_settings = !hud.show_settings;
+                hud.show_log = false;
                 ui.0 += 1;
             }
             UiAction::AnimSpeed(d) => {
@@ -274,6 +282,9 @@ fn build_hud(
             }
             if hud.show_log {
                 log_panel(root, &mut ctx, view);
+            }
+            if hud.show_settings {
+                settings_panel(root, &mut ctx, rig.anim_speed);
             }
             if let Some(c) = play.inspect_tile.filter(|_| rig.view == View::Map && play.sel.is_none()) {
                 tile_inspector(root, &mut ctx, view, c);
@@ -356,7 +367,7 @@ fn top_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, curr
         }
         // Round + players.
         bar.spawn(Node { column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-            r.spawn(bold(fonts, format!("Round {} · Turn {}", view.round, view.turn), 15.0, GOLD));
+            r.spawn(bold(fonts, format!("Round {}", view.round), 15.0, GOLD));
             for p in &view.players {
                 let color = hex_color(&p.color);
                 let state = if p.passed { "passed" } else if p.submitted { "✔" } else if p.has_pending_event { "…event" } else { "…" };
@@ -372,9 +383,7 @@ fn top_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, curr
                 });
             }
             button(r, fonts, "Log", UiAction::ToggleLog, Color::srgb(0.17, 0.24, 0.19), 12.0);
-            button(r, fonts, "−", UiAction::AnimSpeed(-1), Color::srgb(0.17, 0.24, 0.19), 12.0);
-            r.spawn(txt(fonts, "anim", 11.0, MUTED));
-            button(r, fonts, "+", UiAction::AnimSpeed(1), Color::srgb(0.17, 0.24, 0.19), 12.0);
+            button(r, fonts, "Settings", UiAction::ToggleSettings, Color::srgb(0.17, 0.24, 0.19), 12.0);
         });
     });
 }
@@ -427,6 +436,26 @@ fn action_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, p
                 }
             }
         }
+    });
+}
+
+fn settings_panel(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, anim_speed: f32) {
+    let fonts = ctx.fonts;
+    root.spawn((
+        BlocksCamera,
+        Node { position_type: PositionType::Absolute, top: px(60), right: px(10), width: px(300), ..panel_node() },
+        BackgroundColor(PANEL),
+        BorderColor::all(LINE),
+        GlobalZIndex(40),
+    ))
+    .with_children(|p| {
+        p.spawn(bold(fonts, "Settings", 16.0, GOLD));
+        p.spawn(Node { column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+            r.spawn((txt(fonts, "Animation speed", 13.0, INK), Node { flex_grow: 1.0, ..default() }));
+            button(r, fonts, "−", UiAction::AnimSpeed(-1), Color::srgb(0.17, 0.24, 0.19), 12.0);
+            r.spawn(bold(fonts, format!("{anim_speed:.1}×"), 13.0, INK));
+            button(r, fonts, "+", UiAction::AnimSpeed(1), Color::srgb(0.17, 0.24, 0.19), 12.0);
+        });
     });
 }
 
@@ -609,6 +638,56 @@ fn hand_sig(view: &GameView, play: &Play, assets: &AssetPack, rig_view: View) ->
     )
 }
 
+/// Distance from the camera to the hand.
+const HAND_DEPTH: f32 = 3.2;
+/// How far a hovered card comes toward the camera.
+const HOVER_PULL: f32 = 0.45;
+const STORED_STEP: f32 = 0.42;
+
+/// Horizontal placement of the hand and stored cards inside the visible width.
+struct HandLayout {
+    half_width: f32,
+    centre: f32,
+    spacing: f32,
+    fan_degrees: f32,
+    drop: f32,
+    stored_x: f32,
+}
+
+impl HandLayout {
+    fn new(hc: &rexsilvae_shared::ui_config::HandUi, cards: usize, stored: usize, half_width: f32) -> Self {
+        const MARGIN: f32 = 0.1;
+        /// Widest the fan gets, however wide the window is.
+        const MAX_SPAN: f32 = 4.2;
+        let card_w = crate::card3d::W * hc.card_scale;
+        let stored_w = crate::card3d::W * hc.stored_card_scale;
+        let left = -half_width + MARGIN;
+        let mut right = half_width - MARGIN;
+        let stored_x = right - stored_w / 2.0 - stored.saturating_sub(1) as f32 * STORED_STEP;
+        if stored > 0 {
+            right = stored_x - stored_w / 2.0 - 0.12;
+        }
+        let gaps = cards.saturating_sub(1) as f32;
+        let room = (right - left).min(MAX_SPAN) - card_w - 0.1;
+        let spacing = if gaps > 0.0 { hc.spacing.min(room / gaps).max(0.0) } else { hc.spacing };
+        // Keep the hand centred unless that would push it off the free area.
+        let half_span = (gaps * spacing + card_w + 0.1) / 2.0;
+        let centre = 0.0f32.min(right - half_span).max(left + half_span);
+        // Flatten the fan as it grows so the outer cards stay on screen.
+        let half = (gaps / 2.0).max(1.0);
+        let fan_degrees = hc.fan_degrees.min(9.0 / half);
+        let drop = 0.025f32.min(0.08 / half.powf(1.6));
+        Self { half_width, centre, spacing, fan_degrees, drop, stored_x }
+    }
+
+    /// Sideways move that keeps a hovered (nearer, larger) card fully visible.
+    fn hover_shift(&self, x: f32, scale: f32) -> f32 {
+        let near = (HAND_DEPTH - HOVER_PULL) / HAND_DEPTH;
+        let limit = (self.half_width * near - crate::card3d::W * scale / 2.0 - 0.05).max(0.0);
+        (x * near).clamp(-limit, limit) - x
+    }
+}
+
 /// The hand: physical cards held in front of the camera in a fan at the bottom
 /// of the screen. Hovering raises a card above its neighbours.
 #[allow(clippy::too_many_arguments)]
@@ -617,18 +696,25 @@ fn build_hand(
     client: Res<Client>,
     play: Res<Play>,
     rig: Res<CamRig>,
-    fonts: Res<Fonts>,
     mut tex: ResMut<CardTextures>,
     mut images: ResMut<Assets<Image>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     ca: Option<Res<CardAssets>>,
-    cam: Query<Entity, With<MainCamera>>,
+    cam: Query<(Entity, &Projection), With<MainCamera>>,
+    window: Query<&Window, With<PrimaryWindow>>,
     roots: Query<Entity, With<HandRoot>>,
     mut built: Local<String>,
     mut last_round: Local<u32>,
 ) {
-    let (Some(view), Some(assets), Some(ca), Ok(cam)) = (&client.view, &client.assets, ca, cam.single()) else { return };
-    let sig = hand_sig(view, &play, assets, rig.view);
+    let (Some(view), Some(assets), Some(ca), Ok(cam), Ok(window)) = (&client.view, &client.assets, ca, cam.single(), window.single()) else { return };
+    let (cam, projection) = cam;
+    let aspect = if window.height() > 0.0 { window.width() / window.height() } else { 16.0 / 9.0 };
+    let fov = match projection {
+        Projection::Perspective(p) => p.fov,
+        _ => std::f32::consts::FRAC_PI_4,
+    };
+    // The hand depends on the window shape, so resizing rebuilds it.
+    let sig = format!("{}|{aspect:.3}", hand_sig(view, &play, assets, rig.view));
     if *built == sig {
         return;
     }
@@ -646,7 +732,7 @@ fn build_hand(
     let n = view.me.hand.len();
     let hc = &assets.ui.hand;
     let deal_interval = assets.ui.animation.deal_interval;
-    let spacing = hc.spacing.min(4.0 / n.max(1) as f32);
+    let layout = HandLayout::new(hc, n, view.me.reserved.len(), HAND_DEPTH * (fov / 2.0).tan() * aspect);
     let mut sp = Spawn3d { tex: &mut tex, images: &mut images, mats: &mut mats, ca: &ca };
     let hand_root = commands
         .spawn((HandRoot, Transform::IDENTITY, Visibility::default()))
@@ -654,8 +740,8 @@ fn build_hand(
             let face_cam = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
             for (i, card) in view.me.hand.iter().enumerate() {
                 let t = i as f32 - (n as f32 - 1.0) / 2.0;
-                let rest = Transform::from_xyz(t * spacing, hc.height - t.abs().powf(1.6) * 0.025, -3.2 + i as f32 * 0.012)
-                    .with_rotation(Quat::from_rotation_z(-(t * hc.fan_degrees).to_radians()) * face_cam)
+                let rest = Transform::from_xyz(layout.centre + t * layout.spacing, hc.height - t.abs().powf(1.6) * layout.drop, -HAND_DEPTH + i as f32 * 0.012)
+                    .with_rotation(Quat::from_rotation_z(-(t * layout.fan_degrees).to_radians()) * face_cam)
                     .with_scale(Vec3::splat(hc.card_scale));
                 let cfg = assets.card(&card.config_id);
                 let playable = cfg.is_some_and(|c| !c.parsed.effect.unplayable && crate::play::affordable(view, &c.parsed.cost));
@@ -663,7 +749,7 @@ fn build_hand(
                 let glow = if selected { GlowState::Selected } else if picking_cards { GlowState::Flash } else { GlowState::None };
                 let mut c3 = Card3d {
                     rest,
-                    hover_offset: Vec3::new(0.0, hc.hover_lift, 0.45),
+                    hover_offset: Vec3::new(layout.hover_shift(rest.translation.x, hc.card_scale * hc.hover_scale), hc.hover_lift, HOVER_PULL),
                     hover_scale: hc.hover_scale,
                     glow,
                     delay: 0.0,
@@ -681,31 +767,15 @@ fn build_hand(
             }
             // Stored (off-hand) cards, separated on the right.
             for (k, card) in view.me.reserved.iter().enumerate() {
-                let rest = Transform::from_xyz(2.55 + k as f32 * 0.5, hc.height + 0.04, -3.2).with_rotation(face_cam).with_scale(Vec3::splat(hc.stored_card_scale));
+                let rest = Transform::from_xyz(layout.stored_x + k as f32 * STORED_STEP, hc.height + 0.04, -HAND_DEPTH).with_rotation(face_cam).with_scale(Vec3::splat(hc.stored_card_scale));
                 let selected = play.sel.as_ref().is_some_and(|s| s.card_uid == card.uid);
-                let c3 = Card3d { rest, hover_offset: Vec3::new(-0.3, hc.hover_lift, 0.45), hover_scale: hc.stored_hover_scale, glow: if selected { GlowState::Selected } else { GlowState::None }, delay: 0.0, spawn_from: None };
+                let c3 = Card3d { rest, hover_offset: Vec3::new(layout.hover_shift(rest.translation.x, hc.stored_card_scale * hc.stored_hover_scale), hc.hover_lift, HOVER_PULL), hover_scale: hc.stored_hover_scale, glow: if selected { GlowState::Selected } else { GlowState::None }, delay: 0.0, spawn_from: None };
                 let key = CardKey { kind: CardKind::Action, id: card.config_id.clone(), price: false };
                 sp.card(root, key, c3, false, (UiAction::HandCard(card.uid), BlocksCamera));
             }
         })
         .id();
     commands.entity(cam).add_child(hand_root);
-    // Pile counters (UI) on the left.
-    commands
-        .spawn((
-            HandRoot,
-            Node { position_type: PositionType::Absolute, left: px(14), bottom: px(14), flex_direction: FlexDirection::Column, row_gap: px(4), padding: UiRect::all(px(10)), border_radius: BorderRadius::all(px(12)), ..default() },
-            BackgroundColor(Color::srgba(0.05, 0.08, 0.06, 0.75)),
-            UiAction::Nav(View::Deck),
-            Hoverable,
-            BorderColor::all(Color::NONE),
-            GlobalZIndex(20),
-        ))
-        .with_children(|p| {
-            p.spawn(bold(&fonts, format!("Deck {}", view.me.deck.len()), 15.0, INK));
-            p.spawn(txt(&fonts, format!("Discard {}", view.me.discard.len()), 13.0, MUTED));
-            p.spawn(txt(&fonts, format!("Stored {}/{}", view.me.reserved.len(), view.me.reserve_slots), 13.0, MUTED));
-        });
 }
 
 /// Helper for panels: is this tile-target step active?

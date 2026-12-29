@@ -5,7 +5,7 @@
 //!   REX_SHOTS=/tmp/shots   (screenshot directory)
 //!
 //! Actions: nav:<overview|map|deck|army|market|codex>, shot:<name>, hand:<i>,
-//! confirm, cancel, pass, tile:<q>,<r>, flagtile (first flashing tile), auto
+//! confirm, cancel, pass, settings, tile:<q>,<r>, flagtile (first flashing tile), auto
 //! (auto-assign + confirm hits / defend), exit.
 
 use bevy::prelude::*;
@@ -117,6 +117,9 @@ fn run_plan(
             }
             "cancel" => {
                 out.write(UiAction::Cancel);
+            }
+            "settings" => {
+                out.write(UiAction::ToggleSettings);
             }
             "pass" => {
                 out.write(UiAction::Pass);

@@ -5,8 +5,10 @@
 
 use std::collections::HashMap;
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -20,6 +22,37 @@ use crate::Client;
 pub const W: f32 = 1.0;
 pub const H: f32 = W * CARD_H / CARD_W;
 const TEX_SCALE: f32 = 2.0;
+/// Corner radius of a card face (matches `spawn_card`).
+const CORNER: f32 = 10.0 / CARD_W * W;
+/// Width of the highlight border around a card.
+const FRAME: f32 = 0.045;
+
+/// Flat ring following the outline of a rounded rectangle, facing +Y.
+fn rounded_frame(size: Vec2, radius: f32, width: f32) -> Mesh {
+    const STEPS: u32 = 8;
+    let centre = size / 2.0 - Vec2::splat(radius);
+    let (mut pos, mut idx) = (Vec::new(), Vec::new());
+    for (quadrant, sign) in [Vec2::new(1.0, 1.0), Vec2::new(-1.0, 1.0), Vec2::new(-1.0, -1.0), Vec2::new(1.0, -1.0)].into_iter().enumerate() {
+        for step in 0..=STEPS {
+            let a = (quadrant as f32 + step as f32 / STEPS as f32) * std::f32::consts::FRAC_PI_2;
+            for r in [radius, radius + width] {
+                let p = centre * sign + Vec2::from_angle(a) * r;
+                pos.push([p.x, 0.0, p.y]);
+            }
+        }
+    }
+    let pairs = pos.len() as u32 / 2;
+    for i in 0..pairs {
+        let (a, b) = (2 * i, 2 * ((i + 1) % pairs));
+        idx.extend([a, b, a + 1, a + 1, b, b + 1]);
+    }
+    let n = pos.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0]; n])
+        .with_inserted_indices(Indices::U32(idx))
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CardKey {
@@ -41,7 +74,7 @@ pub struct CardAssets {
     pub face: Handle<Mesh>,
     pub glow: Handle<Mesh>,
     pub slab: Handle<Mesh>,
-    pub back_mat: Handle<StandardMaterial>,
+    pub back_mats: HashMap<CardKind, Handle<StandardMaterial>>,
     pub glow_mat: Handle<StandardMaterial>,
     pub select_mat: Handle<StandardMaterial>,
     pub slot_mat: Handle<StandardMaterial>,
@@ -90,22 +123,24 @@ impl Plugin for Card3dPlugin {
 }
 
 fn setup_card_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, server: Res<AssetServer>, root: Res<AssetsRoot>) {
-    let back_tex = root.art("action_cards", "reverse_art.png").map(|p| server.load(p));
-    let unlit = |c: Color| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() };
+    let unlit = |c: Color| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, cull_mode: None, ..default() };
     let mut pile_mats = HashMap::new();
-    for (k, c) in [(CardKind::Action, "#3b5a40"), (CardKind::Unit, "#6a3b3b"), (CardKind::Building, "#3b4a7a")] {
+    let mut back_mats = HashMap::new();
+    for (k, folder, c) in [(CardKind::Action, "action_cards", "#3b5a40"), (CardKind::Unit, "unit_cards", "#6a3b3b"), (CardKind::Building, "building_cards", "#3b4a7a")] {
+        let back = root.art(folder, "reverse_art.png").map(|p| server.load(p));
+        back_mats.insert(k, mats.add(StandardMaterial {
+            base_color: if back.is_some() { Color::WHITE } else { hex_color(c) },
+            base_color_texture: back,
+            unlit: true,
+            ..default()
+        }));
         pile_mats.insert(k, mats.add(StandardMaterial { base_color: hex_color(c), perceptual_roughness: 0.8, ..default() }));
     }
     commands.insert_resource(CardAssets {
         face: meshes.add(Plane3d::new(Vec3::Y, Vec2::new(W / 2.0, H / 2.0))),
-        glow: meshes.add(Plane3d::new(Vec3::Y, Vec2::new(W / 2.0 + 0.09, H / 2.0 + 0.09))),
+        glow: meshes.add(rounded_frame(Vec2::new(W, H), CORNER, FRAME)),
         slab: meshes.add(Cuboid::new(W * 0.96, 0.012, H * 0.96)),
-        back_mat: mats.add(StandardMaterial {
-            base_color: if back_tex.is_some() { Color::WHITE } else { hex_color("#3b5a40") },
-            base_color_texture: back_tex,
-            unlit: true,
-            ..default()
-        }),
+        back_mats,
         glow_mat: mats.add(unlit(FLASH)),
         select_mat: mats.add(unlit(Color::WHITE)),
         slot_mat: mats.add(unlit(Color::srgba(0.0, 0.0, 0.0, 0.35))),
@@ -142,6 +177,16 @@ impl CardTextures {
     }
 }
 
+/// Slabs drawn for a pile of `count` cards.
+fn pile_layers(count: usize) -> usize {
+    count.div_ceil(2).min(24)
+}
+
+/// Height of a pile's top above the table.
+pub fn pile_height(count: usize) -> f32 {
+    pile_layers(count) as f32 * 0.016
+}
+
 /// Everything needed to spawn 3D cards from a system.
 pub struct Spawn3d<'a> {
     pub tex: &'a mut CardTextures,
@@ -153,6 +198,7 @@ pub struct Spawn3d<'a> {
 impl Spawn3d<'_> {
     /// Spawn a face-up card as a child. `extra` usually carries a `UiAction`.
     pub fn card(&mut self, parent: &mut ChildSpawnerCommands, key: CardKey, card: Card3d, dim: bool, extra: impl Bundle) -> Entity {
+        let kind = key.kind;
         let tex = self.tex.texture(self.images, key);
         let mat = self.tex.material(self.mats, &tex, dim);
         let glow = card.glow;
@@ -166,7 +212,7 @@ impl Spawn3d<'_> {
                 c.spawn((Mesh3d(self.ca.face.clone()), MeshMaterial3d(mat), Transform::from_xyz(0.0, 0.004, 0.0), NotShadowCaster));
                 c.spawn((
                     Mesh3d(self.ca.face.clone()),
-                    MeshMaterial3d(self.ca.back_mat.clone()),
+                    MeshMaterial3d(self.ca.back_mats[&kind].clone()),
                     Transform::from_xyz(0.0, -0.004, 0.0).with_rotation(Quat::from_rotation_z(std::f32::consts::PI)),
                     NotShadowCaster,
                 ));
@@ -185,7 +231,7 @@ impl Spawn3d<'_> {
 
     /// A face-down pile of `count` cards (thickness grows with the count).
     pub fn pile(&mut self, parent: &mut ChildSpawnerCommands, kind: CardKind, count: usize, at: Vec3, extra: impl Bundle) -> Entity {
-        let layers = count.div_ceil(2).clamp(if count > 0 { 1 } else { 0 }, 24);
+        let layers = pile_layers(count);
         let mat = self.ca.pile_mats[&kind].clone();
         parent
             .spawn((Transform::from_translation(at), Visibility::default(), extra))
@@ -201,7 +247,7 @@ impl Spawn3d<'_> {
                 if layers > 0 {
                     p.spawn((
                         Mesh3d(self.ca.face.clone()),
-                        MeshMaterial3d(self.ca.back_mat.clone()),
+                        MeshMaterial3d(self.ca.back_mats[&kind].clone()),
                         Transform::from_xyz(0.0, 0.016 * layers as f32 + 0.002, 0.0).with_scale(Vec3::splat(0.96)),
                     ));
                 } else {

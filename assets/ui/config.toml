@@ -12,11 +12,9 @@ height = -1.24             # vertical position; more negative = more hidden
 stored_card_scale = 0.36   # stored (off-hand) cards on the right
 stored_hover_scale = 1.5
 
-[market]
+[market]                   # card positions come from the mat graphic
 hover_scale = 1.25         # extra scale of a hovered market card
 hover_lift = 0.6           # how far it rises toward the camera
-card_spacing = 1.18        # distance between cards in a row (card widths)
-row_spacing = 2.15         # distance between the three rows
 
 [deck]
 hover_scale = 1.25
@@ -42,7 +40,7 @@ zoom_speed = 1.0
 transition_time = 1.0      # higher = slower view changes
 
 [animation]
-speed = 1.0                # base speed; the in-game +/- buttons adjust it further
+speed = 1.0                # base speed; adjustable in-game under Settings
 deal_interval = 0.28       # seconds between cards when a new hand is dealt
 round_end_deck_seconds = 2.6
 tile_flip_seconds = 1.1

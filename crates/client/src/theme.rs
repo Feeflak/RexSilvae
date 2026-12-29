@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource};
+use bevy::ui::widget::InlineImage;
 use rexsilvae_shared::assets::{MarkupSpan, parse_markup};
 use rexsilvae_shared::types::{Material, Resources};
 
@@ -96,7 +97,7 @@ pub fn setup_theme(mut commands: Commands, server: Res<AssetServer>, root: Res<A
         serif: font("DejaVuSerif-Bold.ttf"),
     });
     let mut icons = Icons::default();
-    for name in ["ap", "food", "wood", "metal", "steel", "salt", "draw", "supply", "hp", "star", "win"] {
+    for name in ["ap", "food", "wood", "metal", "steel", "salt", "draw", "supply", "hp", "star", "win", "move", "recruit", "build", "explore", "integrate", "destroyed", "discard", "store", "heal"] {
         let p = format!("ui/icons/{name}.png");
         if root.exists(&p) {
             icons.map.insert(name.to_string(), server.load(p));
@@ -121,8 +122,9 @@ pub fn serif(fonts: &Fonts, s: impl Into<String>, size: f32, color: Color) -> im
     (Text::new(s.into()), font(&fonts.serif, size), TextColor(color))
 }
 
-/// Card rules text with `<food>`-style keywords rendered as bold colored words.
-pub fn rich_text(parent: &mut ChildSpawnerCommands, fonts: &Fonts, text: &str, size: f32, color: Color) {
+/// Card rules text with `<food>`-style keywords rendered as an inline icon
+/// followed by a bold colored word.
+pub fn rich_text(parent: &mut ChildSpawnerCommands, fonts: &Fonts, icons: &Icons, text: &str, size: f32, color: Color) {
     parent.spawn((Text::default(), font(&fonts.regular, size), TextColor(color))).with_children(|t| {
         for span in parse_markup(text) {
             match span {
@@ -130,6 +132,9 @@ pub fn rich_text(parent: &mut ChildSpawnerCommands, fonts: &Fonts, text: &str, s
                     t.spawn((TextSpan::new(s), font(&fonts.regular, size), TextColor(color)));
                 }
                 MarkupSpan::Keyword { label, color: c } => {
+                    if let Some(icon) = icons.map.get(&label.to_lowercase()) {
+                        t.spawn(InlineImage { image: icon.clone(), width: Some(size * 1.25), height: Some(size * 1.25), ..default() });
+                    }
                     t.spawn((TextSpan::new(label), font(&fonts.bold, size), TextColor(darken(hex_color(c), 0.8))));
                 }
             }

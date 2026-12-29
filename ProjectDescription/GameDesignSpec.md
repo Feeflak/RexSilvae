@@ -1,4 +1,4 @@
-# Rex Silvae — Detailed Game Design Specification
+f# Rex Silvae — Detailed Game Design Specification
 
 > **Status:** Authoritative rules specification derived from `ProjectDescription.md` plus the design decisions confirmed with the designer. The original `ProjectDescription.md` remains the source of theme, art direction and intent; wherever the two disagree, **this document wins**.
 >

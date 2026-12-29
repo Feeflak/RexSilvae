@@ -61,6 +61,7 @@ pub enum UiAction {
     Retract,
     EventOption(usize),
     ToggleLog,
+    ToggleSettings,
     AnimSpeed(i32),
     // Combat
     StrategyPick { army: u64, kind: combat_ui::StratKind },

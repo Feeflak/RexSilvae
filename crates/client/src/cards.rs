@@ -171,7 +171,7 @@ pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKi
         if let Some(u) = face.unit {
             unit_stats(c, fonts, ctx.assets, u, s);
         } else if let Some(b) = face.building {
-            rich_text(c, fonts, face.description, 10.5 * s, PAPER_INK);
+            rich_text(c, fonts, icons, face.description, 10.5 * s, PAPER_INK);
             if !b.upkeep.is_empty() {
                 c.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(4.0 * s), ..default() }).with_children(|r| {
                     r.spawn(txt(fonts, "Upkeep", 9.5 * s, darken(PAPER_INK, 1.6)));
@@ -179,7 +179,7 @@ pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKi
                 });
             }
         } else {
-            rich_text(c, fonts, face.description, 10.5 * s, PAPER_INK);
+            rich_text(c, fonts, icons, face.description, 10.5 * s, PAPER_INK);
         }
         if s >= 0.95 && !face.flavor.is_empty() {
             c.spawn(Node { flex_grow: 1.0, ..default() });

@@ -9,7 +9,7 @@ use rexsilvae_shared::types::{Army, CardKind, Side, TileState, UnitClass};
 
 use crate::board::WorldLabel;
 use crate::camera::station_pos;
-use crate::card3d::{Card3d, CardAssets, CardKey, CardTextures, GlowState, H, Spawn3d, W};
+use crate::card3d::{Card3d, CardAssets, CardKey, CardTextures, GlowState, H, Spawn3d, W, pile_height};
 use crate::play::{Play, Step, affordable, compute_step, valid_armies};
 use crate::theme::*;
 use crate::{Client, Screen, UiAction, View};
@@ -34,6 +34,20 @@ struct StationRoot(View);
 struct StationLabel(View);
 
 const TABLE_Y: f32 = 0.02;
+
+/// Layout of `market_background.png`, in world units (1000 SVG units each),
+/// relative to the market station.
+pub mod market_mat {
+    use bevy::math::Vec2;
+
+    pub const SIZE: Vec2 = Vec2::new(10.445, 5.807);
+    pub const DECK_X: f32 = -4.355;
+    pub const FIRST_SLOT_X: f32 = -2.77;
+    pub const SLOT_STEP: f32 = 1.385;
+    pub const SLOTS: usize = 5;
+    pub const DISCARD_X: f32 = 4.355;
+    pub const ROW_STEP: f32 = 1.819;
+}
 
 /// Hover behaviour of a table card: rise toward the camera and grow a little.
 #[derive(Clone, Copy)]
@@ -111,7 +125,7 @@ fn build_stations(
         commands
             .spawn((StationRoot(v), Transform::from_translation(center), Visibility::default()))
             .with_children(|root| match v {
-                View::Market => market(root, &mut sp, view, assets, step, &mut new_labels),
+                View::Market => market(root, &mut sp, view, assets, step),
                 View::Deck => deck(root, &mut sp, view, assets, &play, step, &mut new_labels),
                 View::Army => armies(root, &mut sp, view, assets, step, &mut new_labels),
                 _ => {}
@@ -124,45 +138,40 @@ fn build_stations(
 
 type Labels = Vec<(Vec3, String, Color, f32)>;
 
-fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, step: Option<Step>, labels: &mut Labels) {
+fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, step: Option<Step>) {
     let filter = match step {
         Some(Step::Market(f)) => Some(f),
         _ => None,
     };
-    let cfg = &assets.ui.market;
-    let hv = hover_of(cfg);
-    let spacing = W * cfg.card_spacing;
+    let hv = hover_of(&assets.ui.market);
     for (row, kind) in CardKind::ALL.into_iter().enumerate() {
-        let z = (row as f32 - 1.0) * cfg.row_spacing;
-        let deck_x = -4.9;
-        let first_x = deck_x + spacing * 1.25;
+        let z = (row as f32 - 1.0) * market_mat::ROW_STEP;
         let deck_n = view.market.decks.get(kind.as_str()).map(|d| d.len()).unwrap_or(0);
-        sp.pile(root, kind, deck_n, Vec3::new(deck_x, TABLE_Y, z), ());
-        let title = match kind {
-            CardKind::Action => "Actions",
-            CardKind::Unit => "Units",
-            CardKind::Building => "Buildings",
-        };
-        labels.push((Vec3::new(deck_x, 0.5, z - H * 0.62), format!("{title} · deck {deck_n}"), GOLD, 14.0));
+        // Empty piles are left out: the mat already draws the slot.
+        if deck_n > 0 {
+            sp.pile(root, kind, deck_n, Vec3::new(market_mat::DECK_X, TABLE_Y, z), ());
+        }
         let hand = view.market.hand(kind);
+        // More cards than the mat has slots overlap instead of running into the discard.
+        let step = spread(hand.len(), market_mat::SLOT_STEP * (market_mat::SLOTS - 1) as f32, market_mat::SLOT_STEP);
         for (i, id) in hand.iter().enumerate() {
             let price = assets.market_price(kind, id).unwrap_or_default();
             let can = filter.is_some_and(|f| f.is_none_or(|k| k == kind)) && affordable(view, &price);
             let glow = if can { GlowState::Flash } else { GlowState::None };
-            let x = first_x + i as f32 * spacing;
+            let x = market_mat::FIRST_SLOT_X + i as f32 * step;
             let key = CardKey { kind, id: id.clone(), price: kind == CardKind::Action };
-            sp.card(root, key, table_card(x, z, 0.0, hv, glow), filter.is_some() && !can, (UiAction::Market(kind, i),));
+            sp.card(root, key, table_card(x, z, i as f32 * 0.002, hv, glow), filter.is_some() && !can, (UiAction::Market(kind, i),));
         }
-        // Discard pile on the right: top card face up.
-        let size = assets.rules.market.hand_size(kind).max(hand.len());
-        let discard_x = first_x + size as f32 * spacing + 0.35;
-        let discards = view.market.discards.get(kind.as_str()).cloned().unwrap_or_default();
-        if let Some(top) = discards.last() {
-            sp.card(root, CardKey { kind, id: top.clone(), price: false }, table_card(discard_x, z, 0.02 * discards.len().min(8) as f32, hv, GlowState::None), true, ());
-        } else {
-            sp.pile(root, kind, 0, Vec3::new(discard_x, TABLE_Y, z), ());
+        // Discard pile: top card face up on a stack as tall as the cards below it.
+        let Some(discards) = view.market.discards.get(kind.as_str()) else { continue };
+        let Some(top) = discards.last() else { continue };
+        let mut height = 0.0;
+        if discards.len() > 1 {
+            sp.pile(root, kind, discards.len() - 1, Vec3::new(market_mat::DISCARD_X, TABLE_Y, z), ());
+            height = pile_height(discards.len() - 1);
         }
-        labels.push((Vec3::new(discard_x, 0.5, z - H * 0.62), format!("discard {}", discards.len()), MUTED, 12.0));
+        let card = table_card(market_mat::DISCARD_X, z, height, hv, GlowState::None);
+        sp.card(root, CardKey { kind, id: top.clone(), price: false }, card, true, ());
     }
 }
 
@@ -336,7 +345,18 @@ fn plate(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, ass
         p.spawn((Mesh3d(slab.clone()), MeshMaterial3d(wood), Transform::from_scale(Vec3::new(w / W, 6.0, d / H))));
         p.spawn((Mesh3d(slab.clone()), MeshMaterial3d(strip), Transform::from_xyz(0.0, 0.04, -d / 2.0 + 0.08).with_scale(Vec3::new(w / W, 1.0, 0.12 / H))));
         if flash {
-            p.spawn((Mesh3d(slab.clone()), MeshMaterial3d(glow), Transform::from_xyz(0.0, -0.03, 0.0).with_scale(Vec3::new((w + 0.3) / W, 4.0, (d + 0.3) / H)), Pickable::IGNORE));
+            // Border around the plate: four thin bars just outside its edges.
+            const BAR: f32 = 0.07;
+            let (hw, hd) = (w * 0.48 + BAR / 2.0, d * 0.48 + BAR / 2.0);
+            for (at, size) in [
+                (Vec2::new(0.0, -hd), Vec2::new(2.0 * hw + BAR, BAR)),
+                (Vec2::new(0.0, hd), Vec2::new(2.0 * hw + BAR, BAR)),
+                (Vec2::new(-hw, 0.0), Vec2::new(BAR, 2.0 * hd - BAR)),
+                (Vec2::new(hw, 0.0), Vec2::new(BAR, 2.0 * hd - BAR)),
+            ] {
+                let bar = Transform::from_xyz(at.x, 0.03, at.y).with_scale(Vec3::new(size.x / (W * 0.96), 4.0, size.y / (H * 0.96)));
+                p.spawn((Mesh3d(slab.clone()), MeshMaterial3d(glow.clone()), bar, Pickable::IGNORE));
+            }
         }
         // Unit cards: ranged row above the melee row; same-type units cascade so
         // only the stats strip of the cards underneath shows.

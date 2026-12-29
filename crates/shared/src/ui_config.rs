@@ -121,7 +121,7 @@ impl Default for CameraUi {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AnimationUi {
-    /// Base speed multiplier (the in-game +/- buttons adjust it further).
+    /// Base speed multiplier (adjustable in-game under Settings).
     pub speed: f32,
     /// Seconds between cards when a new hand is dealt.
     pub deal_interval: f32,

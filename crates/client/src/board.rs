@@ -5,12 +5,15 @@ use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
 
 use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
+use bevy::math::Affine2;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use rexsilvae_shared::assets::AssetPack;
 use rexsilvae_shared::types::{Army, HexCoord, Side, Tile, TileState};
 
 use crate::camera::{CamRig, MainCamera, station_pos, world};
+use crate::stations::market_mat;
 use crate::theme::*;
 use crate::{Client, Screen, UiAction, View};
 
@@ -24,6 +27,7 @@ impl Plugin for BoardPlugin {
         app.init_resource::<Highlights>()
             .init_resource::<BoardCache>()
             .add_systems(Startup, (setup_meshes, setup_table).chain())
+            .add_systems(Update, mipmap_textures)
             .add_systems(
                 Update,
                 (sync_board, animate_flips, animate_pop, animate_highlights, position_labels)
@@ -230,16 +234,131 @@ fn part(m: &BoardMeshes, mesh: &Handle<Mesh>, mat: Handle<StandardMaterial>, t: 
 
 // -------------------------------------------------------------------- table
 
+const TABLE_SIZE: Vec2 = Vec2::new(84.0, 62.0);
+/// World units covered by one repeat of the table texture.
+const TABLE_TILE: f32 = 16.0;
+
+/// Textures still waiting for their mip chain, with the material using each.
+#[derive(Resource, Default)]
+struct PendingMipmaps(Vec<(Handle<Image>, Handle<StandardMaterial>)>);
+
+/// The printed market mat (rendered from `MarketBackground.svg`).
+fn market_material(commands: &mut Commands, mats: &mut Assets<StandardMaterial>, server: &AssetServer, root: &AssetsRoot) -> Handle<StandardMaterial> {
+    let texture: Option<Handle<Image>> = root.exists("market_background.png").then(|| {
+        server
+            .load_builder()
+            .with_settings(|s: &mut ImageLoaderSettings| {
+                let mut sampler = ImageSamplerDescriptor::linear();
+                sampler.set_anisotropic_filter(8);
+                s.sampler = ImageSampler::Descriptor(sampler);
+            })
+            .load("market_background.png")
+    });
+    // Unlit, so the printed colours come out as drawn.
+    let material = mats.add(StandardMaterial {
+        base_color: if texture.is_some() { Color::WHITE } else { Color::srgb(0.29, 0.35, 0.27) },
+        base_color_texture: texture.clone(),
+        unlit: true,
+        ..default()
+    });
+    if let Some(texture) = texture {
+        let entry = (texture, material.clone());
+        commands.queue(move |world: &mut World| world.get_resource_or_init::<PendingMipmaps>().0.push(entry));
+    }
+    material
+}
+
+/// Wood from `assets/table_texture` (colour, normal and AO/roughness/metal maps).
+fn table_material(commands: &mut Commands, mats: &mut Assets<StandardMaterial>, server: &AssetServer, root: &AssetsRoot) -> Handle<StandardMaterial> {
+    let mut pending = Vec::new();
+    let mut load = |name: &str, is_srgb: bool| {
+        let path = root.art("table_texture", name)?;
+        let handle: Handle<Image> = server
+            .load_builder()
+            .with_settings(move |s: &mut ImageLoaderSettings| {
+                s.is_srgb = is_srgb;
+                let mut sampler = ImageSamplerDescriptor::linear();
+                sampler.set_address_mode(ImageAddressMode::Repeat).set_anisotropic_filter(8);
+                s.sampler = ImageSampler::Descriptor(sampler);
+            })
+            .load(path);
+        pending.push(handle.clone());
+        Some(handle)
+    };
+    let colour = load("diff_2k.jpg", true);
+    let normal = load("norm_2k.jpg", false);
+    let arm = load("arm_2k.jpg", false);
+    let material = mats.add(StandardMaterial {
+        base_color: if colour.is_some() { Color::WHITE } else { Color::srgb(0.30, 0.20, 0.12) },
+        base_color_texture: colour,
+        normal_map_texture: normal,
+        occlusion_texture: arm.clone(),
+        perceptual_roughness: if arm.is_some() { 1.0 } else { 0.8 },
+        metallic: if arm.is_some() { 1.0 } else { 0.0 },
+        metallic_roughness_texture: arm,
+        uv_transform: Affine2::from_scale(TABLE_SIZE / TABLE_TILE),
+        ..default()
+    });
+    let entries: Vec<_> = pending.into_iter().map(|h| (h, material.clone())).collect();
+    commands.queue(move |world: &mut World| world.get_resource_or_init::<PendingMipmaps>().0.extend(entries));
+    material
+}
+
+/// Images load without mipmaps, which shimmers badly when zoomed out, so build
+/// the chain once each texture arrives.
+fn mipmap_textures(pending: Option<ResMut<PendingMipmaps>>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    let Some(mut pending) = pending else { return };
+    if pending.0.is_empty() {
+        return;
+    }
+    pending.0.retain(|(texture, material)| {
+        let Some(mut image) = images.get_mut(texture) else { return true };
+        add_mipmaps(&mut image);
+        // Re-prepare the material so it binds the new texture.
+        let _ = mats.get_mut(material);
+        false
+    });
+}
+
+/// Append box-filtered mip levels to an RGBA8 image.
+fn add_mipmaps(image: &mut Image) {
+    let (mut w, mut h) = (image.width() as usize, image.height() as usize);
+    if image.texture_descriptor.mip_level_count > 1 {
+        return;
+    }
+    let Some(data) = image.data.as_mut().filter(|d| d.len() == w * h * 4) else { return };
+    let (mut start, mut levels) = (0, 1);
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        for y in 0..nh {
+            for x in 0..nw {
+                for c in 0..4 {
+                    let at = |dx: usize, dy: usize| data[start + ((2 * y + dy).min(h - 1) * w + (2 * x + dx).min(w - 1)) * 4 + c] as u32;
+                    let sum = at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1);
+                    data.push(((sum + 2) / 4) as u8);
+                }
+            }
+        }
+        start += w * h * 4;
+        (w, h) = (nw, nh);
+        levels += 1;
+    }
+    image.texture_descriptor.mip_level_count = levels;
+}
+
 fn setup_table(
     mut commands: Commands,
     m: Res<BoardMeshes>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut cache: ResMut<BoardCache>,
     mut meshes: ResMut<Assets<Mesh>>,
+    server: Res<AssetServer>,
+    root: Res<AssetsRoot>,
 ) {
-    let wood = mats.add(StandardMaterial { base_color: Color::srgb(0.30, 0.20, 0.12), perceptual_roughness: 0.8, ..default() });
+    let wood = table_material(&mut commands, &mut mats, &server, &root);
     let felt = mats.add(StandardMaterial { base_color: Color::srgb(0.12, 0.22, 0.14), perceptual_roughness: 1.0, ..default() });
-    commands.spawn((Mesh3d(meshes.add(Cuboid::new(84.0, 0.6, 62.0))), MeshMaterial3d(wood), Transform::from_xyz(0.0, -0.4, -1.0)));
+    let slab = Mesh::from(Cuboid::new(TABLE_SIZE.x, 0.6, TABLE_SIZE.y)).with_generated_tangents().expect("cuboid has UVs");
+    commands.spawn((Mesh3d(meshes.add(slab)), MeshMaterial3d(wood), Transform::from_xyz(0.0, -0.4, -1.0)));
     commands.spawn((
         Mesh3d(meshes.add(Cylinder::new(9.5, 0.1).mesh().resolution(6))),
         MeshMaterial3d(felt.clone()),
@@ -248,7 +367,7 @@ fn setup_table(
     ));
     // Felt mats under each card station; clicking one in the Overview flies there.
     let mat_felt = mats.add(StandardMaterial { base_color: Color::srgb(0.10, 0.17, 0.12), perceptual_roughness: 1.0, ..default() });
-    for (v, size) in [(View::Market, Vec2::new(14.0, 8.0)), (View::Deck, Vec2::new(17.0, 8.6)), (View::Army, Vec2::new(24.0, 22.0))] {
+    for (v, size) in [(View::Deck, Vec2::new(17.0, 8.6)), (View::Army, Vec2::new(24.0, 22.0))] {
         commands.spawn((
             Mesh3d(meshes.add(Cuboid::new(size.x, 0.05, size.y))),
             MeshMaterial3d(mat_felt.clone()),
@@ -256,6 +375,14 @@ fn setup_table(
             UiAction::Nav(v),
         ));
     }
+    // The market has its own printed mat.
+    let mat = market_material(&mut commands, &mut mats, &server, &root);
+    commands.spawn((
+        Mesh3d(meshes.add(Plane3d::new(Vec3::Y, market_mat::SIZE / 2.0))),
+        MeshMaterial3d(mat),
+        Transform::from_translation(station_pos(View::Market) - Vec3::Y * 0.05),
+        UiAction::Nav(View::Market),
+    ));
     // Dice codex prop: a book and some dice.
     let back_red = color_mat(&mut cache, &mut mats, "#7a3b3b");
     let gold = color_mat(&mut cache, &mut mats, "#d4ac0d");
