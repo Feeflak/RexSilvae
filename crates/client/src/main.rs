@@ -65,12 +65,11 @@ pub enum UiAction {
     AnimSpeed(i32),
     // Combat
     StrategyPick { army: u64, kind: combat_ui::StratKind },
-    StrategyTarget { army: u64, target: u64 },
-    RetreatTo { army: u64, to: HexCoord },
     HitUnit(usize),
     HitUndo,
     HitAuto,
     HitConfirm,
+    HideReport,
     None,
 }
 

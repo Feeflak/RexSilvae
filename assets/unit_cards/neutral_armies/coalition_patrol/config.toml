@@ -2,6 +2,7 @@
 title = "Coalition Patrol"
 
 [Units]
+coalition_quartermaster = 1
 coalition_footman = 2
 coalition_crossbow = 1
 

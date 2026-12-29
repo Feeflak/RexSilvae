@@ -1,0 +1,20 @@
+[Required]
+title = "Forest Forager"
+description = "Supply · 3 HP · supply +3 · 1× Pebble Sling"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#616a6b"
+class = "supply"
+flavor = "Knows which mushrooms not to eat."
+market = false
+copies = 1
+faction = "neutral"
+
+[Stats]
+hp = 3
+supply = 3
+melee_dice = {  }
+ranged_dice = { pebble_sling = 1 }
+
+[Recruit]
+food = 2

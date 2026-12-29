@@ -9,7 +9,6 @@ ilustration = "./ilustration.png"
 title = "The Glittering Trash Heap"
 ap = 2
 food = 3
-supply = 2
 
 [Start]
 food = 4

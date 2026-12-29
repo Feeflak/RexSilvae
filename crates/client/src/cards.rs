@@ -2,10 +2,11 @@
 
 use bevy::prelude::*;
 use rexsilvae_shared::assets::AssetPack;
-use rexsilvae_shared::map_gen::army_supply_cost;
+use rexsilvae_shared::map_gen::{army_supply_cost, army_supply_income};
 use rexsilvae_shared::state::GameView;
 use rexsilvae_shared::types::{Army, CardKind, Resources, Side, UnitClass};
 
+use crate::combat_ui::StratKind;
 use crate::theme::*;
 use crate::UiAction;
 
@@ -149,11 +150,15 @@ pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKi
         // Title + tier.
         c.spawn(Node { flex_direction: FlexDirection::Row, justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() })
             .with_children(|h| {
-                h.spawn((bold(fonts, face.title, 12.5 * s, PAPER_INK), Node { max_width: px((CARD_W - 40.0) * s), ..default() }));
-                h.spawn(txt(fonts, tier_stars(face.tier), 10.0 * s, darken(accent, 0.8)));
+                // The title gets whatever the stars leave and wraps inside it.
+                // A very long word cannot wrap, so it gets smaller type.
+                let long_word = face.title.split_whitespace().any(|w| w.len() >= 13);
+                let size = if long_word { 11.0 } else { 12.5 };
+                h.spawn((bold(fonts, face.title, size * s, PAPER_INK), Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), ..default() }));
+                h.spawn((txt(fonts, tier_stars(face.tier), 10.0 * s, darken(accent, 0.8)), Node { flex_shrink: 0.0, ..default() }));
             });
-        // Illustration window.
-        let art_node = Node { width: percent(100), height: px(CARD_H * 0.34 * s), border_radius: BorderRadius::all(px(6.0 * s)), border: UiRect::all(px(1.0)), ..default() };
+        // Illustration window. It gives up height first, so wordy cards fit.
+        let art_node = Node { width: percent(100), height: px(CARD_H * 0.34 * s), min_height: px(CARD_H * 0.16 * s), flex_shrink: 1.0, border_radius: BorderRadius::all(px(6.0 * s)), border: UiRect::all(px(1.0)), ..default() };
         match face.art {
             Some(img) => {
                 c.spawn((ImageNode::new(img), art_node, BorderColor::all(darken(accent, 0.6))));
@@ -169,7 +174,7 @@ pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKi
                 cost_row(r, fonts, icons, &face.cost, 11.0 * s, PAPER_INK);
             });
         if let Some(u) = face.unit {
-            unit_stats(c, fonts, ctx.assets, u, s);
+            unit_stats(c, fonts, icons, ctx.assets, u, s);
         } else if let Some(b) = face.building {
             rich_text(c, fonts, icons, face.description, 10.5 * s, PAPER_INK);
             if !b.upkeep.is_empty() {
@@ -184,6 +189,10 @@ pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKi
         if s >= 0.95 && !face.flavor.is_empty() {
             c.spawn(Node { flex_grow: 1.0, ..default() });
             c.spawn(txt(fonts, face.flavor, 8.5 * s, Color::srgb(0.42, 0.36, 0.3)));
+            if face.unit.is_some() {
+                // Room for the stats strip underneath.
+                c.spawn(Node { height: px(28.0 * s), flex_shrink: 0.0, ..default() });
+            }
         }
         if look.show_price {
             if let Some(price) = &face.price {
@@ -198,19 +207,24 @@ pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKi
     e.id()
 }
 
-fn unit_stats(c: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, u: &rexsilvae_shared::assets::UnitConfig, s: f32) {
+fn unit_stats(c: &mut ChildSpawnerCommands, fonts: &Fonts, icons: &Icons, assets: &AssetPack, u: &rexsilvae_shared::assets::UnitConfig, s: f32) {
     c.spawn(txt(fonts, format!("{} unit", u.required.class().label()), 9.5 * s, darken(PAPER_INK, 1.5)));
-    c.spawn(Node { flex_grow: 1.0, ..default() });
-    // Stats strip at the bottom (what army plates show).
+    // Stats strip on the card's bottom edge: the only part that stays visible
+    // when units are stacked on an army board.
     c.spawn((
-        Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, column_gap: px(5.0 * s), row_gap: px(3.0 * s), padding: UiRect::all(px(4.0 * s)), border_radius: BorderRadius::all(px(6.0 * s)), align_items: AlignItems::Center, ..default() },
+        Node { position_type: PositionType::Absolute, left: px(4.0 * s), right: px(4.0 * s), bottom: px(4.0 * s), flex_direction: FlexDirection::Row, column_gap: px(5.0 * s), padding: UiRect::all(px(3.0 * s)), border_radius: BorderRadius::all(px(6.0 * s)), align_items: AlignItems::Center, ..default() },
         BackgroundColor(Color::srgba(0.1, 0.08, 0.06, 0.88)),
     ))
     .with_children(|r| {
-        r.spawn(bold(fonts, format!("♥{}", u.stats.hp), 11.0 * s, Color::srgb(1.0, 0.55, 0.5)));
-        r.spawn(bold(fonts, format!("⛀{:+}", u.stats.supply), 11.0 * s, Color::srgb(0.8, 0.65, 1.0)));
+        r.spawn(bold(fonts, format!("♥{}", u.stats.hp), 14.0 * s, Color::srgb(1.0, 0.55, 0.5)));
+        r.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(1.0 * s), align_items: AlignItems::Center, ..default() }).with_children(|v| {
+            if let Some(icon) = icons.map.get("supply") {
+                v.spawn((ImageNode::new(icon.clone()), Node { width: px(14.0 * s), height: px(14.0 * s), ..default() }));
+            }
+            v.spawn(bold(fonts, format!("{:+}", u.stats.supply), 14.0 * s, Color::srgb(0.8, 0.65, 1.0)));
+        });
         for (die, n) in u.stats.melee_dice.iter().chain(u.stats.ranged_dice.iter()) {
-            die_chip(r, fonts, assets, die, *n, 15.0 * s);
+            die_chip(r, fonts, assets, die, *n, 18.0 * s);
         }
     });
 }
@@ -257,6 +271,143 @@ pub fn die_face(parent: &mut ChildSpawnerCommands, fonts: &Fonts, color: Color, 
         });
 }
 
+/// The face of a battle order card.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct OrderFace {
+    pub kind: StratKind,
+    /// Supply the order costs (`None` if it costs none).
+    pub cost: Option<i32>,
+    /// Supply gained by regrouping.
+    pub gain: i32,
+    /// Colour and number of the targeted army.
+    pub target: Option<([u8; 3], u32)>,
+    /// Warning printed at the bottom.
+    pub note: &'static str,
+}
+
+pub fn spawn_order(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, face: &OrderFace, s: f32) {
+    let (title, color, rules) = match face.kind {
+        StratKind::Attack => ("Attack", "#8e2b22", "Strike one enemy army."),
+        StratKind::Ambush => ("Ambush", "#5b2a73", "Strike first. Cancels retaliation."),
+        StratKind::Defense => ("Defend", "#27508a", "Retaliate once when attacked."),
+        StratKind::Regroup => ("Regroup", "#3f6b31", "Gain supply. Your ranged units are exposed."),
+        StratKind::Retreat => ("Retreat", "#555555", "Leave the tile."),
+    };
+    let fonts = ctx.fonts;
+    let icon = ctx.icons.map.get("supply").cloned();
+    parent
+        .spawn((
+            Node {
+                width: px(CARD_W * s),
+                height: px(CARD_H * s),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                padding: UiRect::all(px(10.0 * s)),
+                row_gap: px(6.0 * s),
+                border: UiRect::all(px(5.0 * s)),
+                border_radius: BorderRadius::all(px(10.0 * s)),
+                ..default()
+            },
+            BackgroundColor(hex_color(color)),
+            BorderColor::all(PAPER),
+        ))
+        .with_children(|c| {
+            c.spawn(serif(fonts, title, 30.0 * s, PAPER));
+            let supply = face.cost.map(|v| format!("-{v}")).or((face.gain > 0).then(|| format!("+{}", face.gain)));
+            if let Some(amount) = supply {
+                c.spawn(Node { align_items: AlignItems::Center, column_gap: px(4.0 * s), ..default() }).with_children(|r| {
+                    if let Some(icon) = icon {
+                        r.spawn((ImageNode::new(icon), Node { width: px(30.0 * s), height: px(30.0 * s), ..default() }));
+                    }
+                    r.spawn(bold(fonts, amount, 32.0 * s, PAPER));
+                });
+            }
+            if let Some(([r, g, b], index)) = face.target {
+                c.spawn(txt(fonts, "Target", 13.0 * s, PAPER));
+                c.spawn((
+                    Node { width: px(46.0 * s), height: px(46.0 * s), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(3.0 * s)), border_radius: BorderRadius::all(px(6.0 * s)), ..default() },
+                    BackgroundColor(Color::srgb_u8(r, g, b)),
+                    BorderColor::all(PAPER),
+                ))
+                .with_children(|t| {
+                    t.spawn(bold(fonts, index.to_string(), 30.0 * s, Color::WHITE));
+                });
+            }
+            c.spawn(Node { flex_grow: 1.0, ..default() });
+            let text = if face.note.is_empty() { rules } else { face.note };
+            c.spawn((txt(fonts, text, 14.0 * s, if face.note.is_empty() { PAPER } else { FLASH }), TextLayout::justify(Justify::Center)));
+        });
+}
+
+/// Army board size in layout pixels: a tenth of the SVG's.
+pub const BOARD_W: f32 = 664.0;
+pub const BOARD_H: f32 = 308.0;
+
+/// What is written on an army board.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct BoardFace {
+    /// Owner's colour, sRGB.
+    pub color: [u8; 3],
+    pub index: u32,
+    /// Supply in store.
+    pub stock: i32,
+    /// Supply the army's units provide and consume.
+    pub income: i32,
+    pub usage: i32,
+}
+
+impl BoardFace {
+    pub fn new(view: &GameView, assets: &AssetPack, army: &Army) -> Self {
+        let [r, g, b, _] = side_color(view, army.owner, army).to_srgba().to_u8_array();
+        Self {
+            color: [r, g, b],
+            index: army.index as u32,
+            stock: army.supply_stock,
+            income: army_supply_income(army, assets),
+            usage: army_supply_cost(army, assets),
+        }
+    }
+}
+
+/// The face of an army board (`assets/ArmyBoard.svg` with this army's values).
+pub fn spawn_board(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, face: &BoardFace, s: f32) {
+    let full = || Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+    let area = |x: f32, y: f32, w: f32, h: f32| Node {
+        position_type: PositionType::Absolute,
+        left: px(x * s),
+        top: px(y * s),
+        width: px(w * s),
+        height: px(h * s),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        column_gap: px(3.0 * s),
+        ..default()
+    };
+    let [r, g, b] = face.color;
+    // Darkened so the white line art stays readable on any country colour.
+    let tint = darken(Color::srgb_u8(r, g, b), 0.6);
+    if let Some(shade) = ctx.art.get(ctx.server, ctx.root, "army_board", "shade.png") {
+        parent.spawn((ImageNode::new(shade).with_color(tint), full()));
+    }
+    if let Some(overlay) = ctx.art.get(ctx.server, ctx.root, "army_board", "overlay.png") {
+        parent.spawn((ImageNode::new(overlay), full()));
+    }
+    let shadow = TextShadow { offset: Vec2::splat(2.0 * s), color: Color::srgba(0.0, 0.0, 0.0, 0.85) };
+    parent.spawn(area(12.0, 17.0, 158.0, 44.0)).with_children(|row| {
+        if let Some(icon) = ctx.icons.map.get("supply") {
+            row.spawn((ImageNode::new(icon.clone()), Node { width: px(28.0 * s), height: px(28.0 * s), ..default() }));
+        }
+        row.spawn((bold(ctx.fonts, face.stock.to_string(), 34.0 * s, Color::WHITE), shadow));
+        row.spawn(Node { width: px(3.0 * s), ..default() });
+        row.spawn((bold(ctx.fonts, format!("+{}", face.income), 27.0 * s, hex_color("#a4e87d")), shadow));
+        row.spawn((bold(ctx.fonts, format!("-{}", face.usage), 27.0 * s, hex_color("#ff3b30")), shadow));
+    });
+    parent.spawn(area(17.0, 64.0, 148.0, 228.0)).with_children(|a| {
+        let size = if face.index < 10 { 210.0 } else { 150.0 };
+        a.spawn(bold(ctx.fonts, face.index.to_string(), size * s, Color::WHITE));
+    });
+}
+
 /// Options for an army plate.
 #[derive(Default)]
 pub struct PlateOpts {
@@ -279,8 +430,8 @@ pub fn side_color(view: &GameView, side: Side, army: &Army) -> Color {
 
 pub fn army_title(view: &GameView, army: &Army) -> String {
     match army.owner {
-        Side::Player(p) => format!("{} · Army {}-{}", view.players.get(p).map(|x| x.name.as_str()).unwrap_or("?"), p + 1, army.index),
-        Side::Neutral => format!("{} (N-{})", if army.title.is_empty() { "Neutrals" } else { &army.title }, army.index),
+        Side::Player(p) => format!("{} · Army {}", view.players.get(p).map(|x| x.name.as_str()).unwrap_or("?"), army.index),
+        Side::Neutral => format!("Neutral army {}", army.index),
     }
 }
 

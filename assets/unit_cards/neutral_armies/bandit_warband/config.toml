@@ -2,6 +2,7 @@
 title = "Bandit Warband"
 
 [Units]
+forest_forager = 2
 crow_bandit = 3
 grey_wolf = 3
 

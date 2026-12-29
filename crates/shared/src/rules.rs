@@ -433,15 +433,16 @@ impl GameState {
             let units = expand_units(assets, unit, 1);
             let idx = self.players[p].next_army_index;
             self.players[p].next_army_index += 1;
-            let army = Army {
+            let mut army = Army {
                 id: self.ids.army(),
                 owner: Side::Player(p),
                 index: idx,
                 units,
-                supply_stock: self.supply_production(p, assets),
+                supply_stock: 0,
                 entry_order: self.ids.entry(),
                 title: String::new(),
             };
+            army.supply_stock = crate::map_gen::starting_supply(&army, assets);
             self.tile_mut(coord).unwrap().armies.push(army);
             summary.push(format!("raised army P{}-{idx}", p + 1));
         }
@@ -467,7 +468,7 @@ impl GameState {
             }
             if e.supply_army > 0 {
                 if let Some(army) = self.army_mut(army_id) {
-                    army.supply_stock += e.supply_army;
+                    crate::map_gen::add_supply(army, e.supply_army, assets);
                 }
             }
         }
@@ -575,7 +576,6 @@ impl GameState {
     fn reveal_tile(&mut self, p: usize, coord: HexCoord, assets: &AssetPack) {
         let tile = self.tile_mut(coord).unwrap();
         tile.state = TileState::Revealed;
-        let title = assets.tiles.get(&tile.config_id).map(|t| t.required.title.clone()).unwrap_or_default();
         let ring = crate::map_gen::normalized_ring(coord.ring(), self.settings.map_radius);
         let events: Vec<(&String, i32)> = assets
             .events
@@ -584,7 +584,7 @@ impl GameState {
             .map(|(id, ev)| (id, ev.required.weight.max(1)))
             .collect();
         let name = self.players[p].name.clone();
-        self.notify(None, NotificationKind::Info, format!("{name} explored {coord}: {title}"));
+        self.notify(None, NotificationKind::Info, format!("{name} explored {coord}"));
         let total: i32 = events.iter().map(|(_, w)| *w).sum();
         if total <= 0 {
             return;
@@ -696,8 +696,7 @@ impl GameState {
             entry_order: self.ids.entry(),
             title: if cfg.required.title.is_empty() { "Coalition".into() } else { cfg.required.title.clone() },
         };
-        let cost = crate::map_gen::army_supply_cost(&army, assets);
-        army.supply_stock = (cost * assets.rules.neutrals.stock_rounds).max(assets.rules.neutrals.min_production * 2);
+        army.supply_stock = crate::map_gen::starting_supply(&army, assets);
         let size = army.units.len();
         self.tile_mut(center).unwrap().armies.push(army);
         self.notify(None, NotificationKind::Warning, format!("The Coalition marches on the Heartwood with {size} units!"));
@@ -772,17 +771,16 @@ impl GameState {
             }
         }
 
-        // Supply refill & healing on own integrated land.
+        // Every army gains its units' supply, wherever it stands; units heal
+        // only on their owner's integrated land.
         for tile in self.tiles.values_mut() {
             let owner = tile.owner();
             for army in &mut tile.armies {
+                let income = crate::map_gen::army_supply_income(army, assets);
+                crate::map_gen::add_supply(army, income, assets);
                 let Side::Player(p) = army.owner else { continue };
                 if owner != Some(p) {
                     continue;
-                }
-                let prod = reports[p].supply_production;
-                if army.supply_stock < prod * 2 {
-                    army.supply_stock = (army.supply_stock + prod).min(prod * 2);
                 }
                 for u in &mut army.units {
                     if let Some(c) = assets.unit(&u.config_id) {

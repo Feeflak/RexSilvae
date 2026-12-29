@@ -1,6 +1,6 @@
 [Required]
 title = "Coalition Footman"
-description = "Melee · 5 HP · supply +0 · 2× Militia Club"
+description = "Melee · 5 HP · supply -1 · 2× Militia Club"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#b03a2e"
@@ -12,7 +12,7 @@ faction = "neutral"
 
 [Stats]
 hp = 5
-supply = 0
+supply = -1
 melee_dice = { militia_club = 2 }
 ranged_dice = {  }
 

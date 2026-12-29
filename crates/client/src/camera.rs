@@ -25,10 +25,11 @@ pub fn world(c: HexCoord) -> Vec3 {
 /// Centre of each station on the table.
 pub fn station_pos(v: View) -> Vec3 {
     match v {
-        View::Market => Vec3::new(0.0, 0.0, -17.0),
-        View::Army => Vec3::new(-24.0, 0.0, 0.0),
-        View::Deck => Vec3::new(24.0, 0.0, -2.0),
-        View::Codex => Vec3::new(22.0, 0.0, 13.0),
+        View::Market => Vec3::new(0.0, 0.0, -14.0),
+        View::Army => Vec3::new(-18.5, 0.0, 0.0),
+        View::Deck => Vec3::new(18.0, 0.0, -2.0),
+        View::Codex => Vec3::new(15.0, 0.0, 6.0),
+        View::Combat => Vec3::new(0.0, 0.0, 22.0),
         _ => Vec3::ZERO,
     }
 }
@@ -37,6 +38,7 @@ fn default_dist(cfg: &CameraUi, v: View) -> f32 {
     match v {
         View::Map => cfg.map_distance,
         View::Market => cfg.market_distance,
+        View::Combat => 16.0,
         View::Deck => cfg.deck_distance,
         View::Army => cfg.army_distance,
         _ => 10.0,
@@ -49,6 +51,10 @@ pub struct CamRig {
     pub offsets: HashMap<View, Vec3>,
     pub dists: HashMap<View, f32>,
     pub combat_tile: HexCoord,
+    /// Depth of the column of army boards in the battle.
+    pub battle_depth: f32,
+    /// Look at the battle's tile on the map, to pick where to retreat.
+    pub battle_map: bool,
     from: (Vec3, Vec3),
     t: f32,
     dur: f32,
@@ -59,6 +65,8 @@ pub struct CamRig {
     /// View to restore after combat / round-end animations.
     pub resume: View,
     pub anim_speed: f32,
+    /// Window width / height.
+    pub aspect: f32,
     /// Settings from assets/ui/config.toml.
     pub cfg: CameraUi,
 }
@@ -70,6 +78,8 @@ impl Default for CamRig {
             offsets: HashMap::new(),
             dists: HashMap::new(),
             combat_tile: HexCoord::CENTER,
+            battle_depth: 7.0,
+            battle_map: false,
             from: (Vec3::new(0.0, 40.0, 30.0), Vec3::ZERO),
             t: 1.0,
             dur: 1.0,
@@ -77,6 +87,7 @@ impl Default for CamRig {
             goal: (Vec3::new(0.0, 40.0, 30.0), Vec3::ZERO),
             resume: View::Map,
             anim_speed: 1.0,
+            aspect: 16.0 / 9.0,
             cfg: CameraUi::default(),
         }
     }
@@ -90,10 +101,22 @@ impl CamRig {
     /// (camera position, look-at) for a view.
     pub fn pose(&self, v: View) -> (Vec3, Vec3) {
         match v {
-            View::Overview => (Vec3::new(0.0, 40.0, 25.0), Vec3::new(0.0, 0.0, -1.0)),
-            View::Combat => {
+            View::Overview => {
+                // Fit the whole table: farther away on narrow screens.
+                let fit = (1.4 / self.aspect).clamp(0.75, 1.5);
+                let look = Vec3::new(0.0, 0.0, -3.5);
+                (look + Vec3::new(0.0, 40.0, 26.0) * fit, look)
+            }
+            View::Combat if self.battle_map => {
                 let look = world(self.combat_tile);
-                (look + Vec3::new(0.0, 6.5, 5.0), look)
+                (look + Vec3::new(0.0, 9.0, 6.0), look)
+            }
+            View::Combat => {
+                // Far enough that the column fits between the prompt and the
+                // hand, and sitting a little above the middle of the screen.
+                let d = self.dists.get(&v).copied().unwrap_or((self.battle_depth * 1.85).max(14.0));
+                let look = station_pos(v) + Vec3::Z * (d * 0.045) + self.offsets.get(&v).copied().unwrap_or(Vec3::ZERO);
+                (look + Vec3::new(0.0, d * 0.86, d * 0.5), look)
             }
             other => {
                 // Stations look slightly below their centre so the hand doesn't cover the near row.
@@ -116,7 +139,7 @@ impl CamRig {
     }
 
     /// Fly from wherever the camera is now to the current view's pose.
-    fn restart(&mut self) {
+    pub fn restart(&mut self) {
         self.from = self.current;
         self.goal = self.pose(self.view);
         self.t = 0.0;
@@ -137,8 +160,16 @@ impl Plugin for CameraPlugin {
         app.init_resource::<CamRig>()
             .init_resource::<DragGuard>()
             .add_systems(Startup, setup_camera)
-            .add_systems(Update, (nav_actions, follow_phase, camera_input, animate_camera).chain())
+            .add_systems(Update, (track_aspect, nav_actions, follow_phase, camera_input, animate_camera).chain())
             .add_systems(Update, idle_orbit.run_if(not(in_state(Screen::Game))));
+    }
+}
+
+fn track_aspect(mut rig: ResMut<CamRig>, window: Query<&Window, With<bevy::window::PrimaryWindow>>) {
+    if let Ok(w) = window.single() {
+        if w.height() > 0.0 {
+            rig.aspect = w.width() / w.height();
+        }
     }
 }
 
@@ -256,7 +287,7 @@ fn camera_input(
                 ui.0 += 1;
             }
         }
-        View::Combat | View::Codex => {}
+        View::Codex => {}
         _ => {
             if zoom != 0.0 {
                 let (lo, hi) = (rig.cfg.min_distance, rig.cfg.max_distance.max(rig.cfg.min_distance + 1.0));

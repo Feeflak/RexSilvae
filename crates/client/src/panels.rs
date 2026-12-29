@@ -163,9 +163,8 @@ fn army_panel(p: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, step
         section(p, fonts, &title, &format!("{} armies · {} units", armies.len(), total_units));
         grid(p).with_children(|g| {
             for (tile, army) in armies {
-                let tname = assets.tiles.get(&tile.config_id).map(|c| c.required.title.as_str()).unwrap_or("?");
                 g.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(2), ..default() }).with_children(|c| {
-                    c.spawn(txt(fonts, format!("at {tname} {}", tile.coord), 11.0, MUTED));
+                    c.spawn(txt(fonts, format!("at {}", tile.coord), 11.0, MUTED));
                     let flash = valid.contains(&army.id);
                     army_plate(c, fonts, assets, view, army, PlateOpts { clickable_army: flash, flash, ..default() });
                 });

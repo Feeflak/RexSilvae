@@ -87,9 +87,20 @@ impl ArtCache {
     }
 }
 
-/// Textures still waiting for their mip chain, with the material using each.
+/// Textures still waiting for their mip chain.
 #[derive(Resource, Default)]
-pub struct PendingMipmaps(pub Vec<(Handle<Image>, Option<Handle<StandardMaterial>>)>);
+pub struct PendingMipmaps(pub Vec<Handle<Image>>);
+
+/// Make every material bind its textures again, after one was replaced.
+pub fn touch_materials(mats: &mut Assets<StandardMaterial>) {
+    let ids: Vec<_> = mats.ids().collect();
+    for id in ids {
+        if let Some(material) = mats.get_mut(id) {
+            // `into_inner` marks the asset as modified.
+            material.into_inner();
+        }
+    }
+}
 
 /// Images load without mipmaps, which shimmers badly when drawn small, so build
 /// the chain once each texture arrives.
@@ -97,15 +108,15 @@ pub fn mipmap_textures(mut pending: ResMut<PendingMipmaps>, mut images: ResMut<A
     if pending.0.is_empty() {
         return;
     }
-    pending.0.retain(|(texture, material)| {
+    let before = pending.0.len();
+    pending.0.retain(|texture| {
         let Some(mut image) = images.get_mut(texture) else { return true };
         add_mipmaps(&mut image);
-        // Re-prepare the material so it binds the new texture.
-        if let Some(material) = material {
-            let _ = mats.get_mut(material);
-        }
         false
     });
+    if pending.0.len() != before {
+        touch_materials(&mut mats);
+    }
 }
 
 /// Append box-filtered mip levels to an RGBA8 image. Colours are weighted by
@@ -145,11 +156,14 @@ pub fn add_mipmaps(image: &mut Image) {
 }
 
 /// Load a picture with smooth (trilinear, anisotropic) sampling and mipmaps.
-pub fn load_smooth(commands: &mut Commands, server: &AssetServer, path: String, material: Option<Handle<StandardMaterial>>) -> Handle<Image> {
+pub fn load_smooth(commands: &mut Commands, server: &AssetServer, path: String) -> Handle<Image> {
     let handle: Handle<Image> = server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.sampler = smooth_sampler()).load(path);
-    let entry = (handle.clone(), material);
-    commands.queue(move |world: &mut World| world.get_resource_or_init::<PendingMipmaps>().0.push(entry));
+    queue_mipmaps(commands, vec![handle.clone()]);
     handle
+}
+
+pub fn queue_mipmaps(commands: &mut Commands, textures: Vec<Handle<Image>>) {
+    commands.queue(move |world: &mut World| world.get_resource_or_init::<PendingMipmaps>().0.extend(textures));
 }
 
 pub fn smooth_sampler() -> ImageSampler {
@@ -170,7 +184,7 @@ pub fn setup_theme(mut commands: Commands, server: Res<AssetServer>, root: Res<A
     for name in ["ap", "food", "wood", "metal", "steel", "salt", "draw", "supply", "hp", "star", "win", "move", "recruit", "build", "explore", "integrate", "destroyed", "discard", "store", "heal"] {
         let p = format!("ui/icons/{name}.png");
         if root.exists(&p) {
-            icons.map.insert(name.to_string(), load_smooth(&mut commands, &server, p, None));
+            icons.map.insert(name.to_string(), load_smooth(&mut commands, &server, p));
         }
     }
     commands.insert_resource(icons);

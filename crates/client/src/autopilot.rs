@@ -5,8 +5,9 @@
 //!   REX_SHOTS=/tmp/shots   (screenshot directory)
 //!
 //! Actions: nav:<overview|map|deck|army|market|codex>, shot:<name>, hand:<i>,
-//! confirm, cancel, pass, settings, tile:<q>,<r>, flagtile (first flashing tile), auto
-//! (auto-assign + confirm hits / defend), exit.
+//! confirm, cancel, pass, settings, tile:<q>,<r>, flagtile (first flashing tile),
+//! order:<attack|ambush|defend|regroup|retreat>, auto (assign hits), hits (confirm
+//! them), board:<n> (target the n-th enemy), exit.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -117,6 +118,39 @@ fn run_plan(
             }
             "cancel" => {
                 out.write(UiAction::Cancel);
+            }
+            // Order card for the first army of mine still waiting.
+            "order" => {
+                use crate::combat_ui::StratKind;
+                let army = client.view.as_ref().and_then(|v| v.combat.as_ref()).and_then(|c| c.awaiting_me.first().copied());
+                let kind = match arg {
+                    "attack" => StratKind::Attack,
+                    "ambush" => StratKind::Ambush,
+                    "regroup" => StratKind::Regroup,
+                    "retreat" => StratKind::Retreat,
+                    _ => StratKind::Defense,
+                };
+                if let Some(army) = army {
+                    out.write(UiAction::StrategyPick { army, kind });
+                }
+            }
+            // The n-th enemy army of the one picking a target.
+            "board" => {
+                if let (Some(c), Ok(n)) = (client.view.as_ref().and_then(|v| v.combat.as_ref()), arg.parse::<usize>()) {
+                    let side = c.awaiting_me.first().and_then(|a| c.orders.iter().find(|o| o.army == *a)).map(|o| o.side);
+                    if let Some(o) = c.orders.iter().filter(|o| Some(o.side) != side).nth(n) {
+                        out.write(UiAction::Army(o.army));
+                    }
+                }
+            }
+            "auto" => {
+                out.write(UiAction::HitAuto);
+            }
+            "hide" => {
+                out.write(UiAction::HideReport);
+            }
+            "hits" => {
+                out.write(UiAction::HitConfirm);
             }
             "settings" => {
                 out.write(UiAction::ToggleSettings);

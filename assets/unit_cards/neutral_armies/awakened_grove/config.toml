@@ -2,6 +2,7 @@
 title = "Awakened Grove"
 
 [Units]
+forest_forager = 2
 ancient_treant = 1
 grey_wolf = 2
 

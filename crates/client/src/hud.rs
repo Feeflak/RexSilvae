@@ -358,11 +358,6 @@ fn top_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, curr
                     c.spawn(bold(fonts, income.draw.to_string(), 18.0, INK));
                     c.spawn(txt(fonts, "draw", 12.0, MUTED));
                 });
-                m.spawn(Node { column_gap: px(3), align_items: AlignItems::Center, ..default() }).with_children(|c| {
-                    c.spawn((ImageNode::new(icons.get("supply")), Node { width: px(26), height: px(26), ..default() }));
-                    c.spawn(bold(fonts, income.supply_production.to_string(), 18.0, INK));
-                    c.spawn(txt(fonts, "supply", 12.0, MUTED));
-                });
             });
         }
         // Round + players.
@@ -493,12 +488,12 @@ fn tile_inspector(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameVie
             return;
         }
         let cfg = assets.tiles.get(&tile.config_id);
-        p.spawn(bold(fonts, cfg.map(|t| t.required.title.clone()).unwrap_or_default(), 18.0, GOLD));
+        p.spawn(bold(fonts, format!("Tile {c}"), 18.0, GOLD));
         let owner = match tile.owner() {
             Some(o) => format!("Owned by {}", view.players[o].name),
             None => "Unclaimed".into(),
         };
-        p.spawn(txt(fonts, format!("{c} · ring {} · {owner}", c.ring()), 12.0, MUTED));
+        p.spawn(txt(fonts, format!("Ring {} · {owner}", c.ring()), 12.0, MUTED));
         if let Some(d) = cfg.map(|t| t.required.description.as_str()).filter(|d| !d.is_empty()) {
             p.spawn(txt(fonts, d, 13.0, INK));
         }
@@ -507,9 +502,6 @@ fn tile_inspector(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameVie
                 p.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
                     r.spawn(txt(fonts, nc.required.title.clone(), 13.0, INK));
                     cost_row(r, fonts, icons, &nc.production.materials, 12.0, INK);
-                    if nc.production.supply > 0 {
-                        r.spawn(txt(fonts, format!("+{} supply", nc.production.supply), 12.0, Color::srgb(0.8, 0.68, 1.0)));
-                    }
                 });
             }
         }
@@ -577,8 +569,8 @@ fn event_modal(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, 
                             r.spawn(txt(fonts, format!("+{n}× {t} join your army"), 13.0, Color::srgb(0.55, 0.9, 0.55)));
                         }
                         for (s, n) in &o.spawn_neutrals {
-                            let t = ctx.assets.neutral_armies.get(s).map(|x| x.required.title.as_str()).unwrap_or(s);
-                            r.spawn(txt(fonts, format!("⚠ {n}× {t} appear here"), 13.0, Color::srgb(0.95, 0.55, 0.45)));
+                            let units: i32 = ctx.assets.neutral_armies.get(s).map(|x| x.units.values().sum()).unwrap_or(1);
+                            r.spawn(txt(fonts, format!("⚠ {n}× neutral army ({units} units) appears here"), 13.0, Color::srgb(0.95, 0.55, 0.45)));
                         }
                         if o.clear_neutrals {
                             r.spawn(txt(fonts, "Neutrals here leave", 13.0, INK));
@@ -699,6 +691,7 @@ fn build_hand(
     mut tex: ResMut<CardTextures>,
     mut images: ResMut<Assets<Image>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
     ca: Option<Res<CardAssets>>,
     cam: Query<(Entity, &Projection), With<MainCamera>>,
     window: Query<&Window, With<PrimaryWindow>>,
@@ -733,7 +726,7 @@ fn build_hand(
     let hc = &assets.ui.hand;
     let deal_interval = assets.ui.animation.deal_interval;
     let layout = HandLayout::new(hc, n, view.me.reserved.len(), HAND_DEPTH * (fov / 2.0).tan() * aspect);
-    let mut sp = Spawn3d { tex: &mut tex, images: &mut images, mats: &mut mats, ca: &ca };
+    let mut sp = Spawn3d { tex: &mut tex, images: &mut images, mats: &mut mats, meshes: &mut meshes, ca: &ca };
     let hand_root = commands
         .spawn((HandRoot, Transform::IDENTITY, Visibility::default()))
         .with_children(|root| {

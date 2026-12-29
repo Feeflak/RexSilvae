@@ -9,7 +9,6 @@ ilustration = "./ilustration.png"
 title = "The Spore Throne"
 ap = 3
 food = 4
-supply = 2
 
 [Start]
 food = 6

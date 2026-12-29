@@ -2,6 +2,8 @@
 title = "Heartwood Wardens"
 
 [Units]
+coalition_quartermaster = 1
+forest_forager = 1
 ancient_treant = 1
 coalition_footman = 2
 coalition_crossbow = 2

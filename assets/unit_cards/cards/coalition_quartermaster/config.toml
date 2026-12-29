@@ -1,0 +1,20 @@
+[Required]
+title = "Coalition Quartermaster"
+description = "Supply · 4 HP · supply +5 · 1× Pebble Sling"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#b03a2e"
+class = "supply"
+flavor = "Counts every biscuit twice."
+market = false
+copies = 1
+faction = "neutral"
+
+[Stats]
+hp = 4
+supply = 5
+melee_dice = {  }
+ranged_dice = { pebble_sling = 1 }
+
+[Recruit]
+food = 2

@@ -342,7 +342,7 @@ fn build_lobby_screen(
                             let palace_title = if f.palace.title.is_empty() { "Palace".to_string() } else { f.palace.title.clone() };
                             c.spawn(bold(&fonts, format!("{palace_title} — every round:"), 13.0, MUTED));
                             cost_row(c, &fonts, &icons, &f.palace.production, 15.0, INK);
-                            c.spawn(txt(&fonts, format!("Draw {} cards per round · supply {}", f.settings.draw_per_round, f.palace.supply), 13.0, MUTED));
+                            c.spawn(txt(&fonts, format!("Draw {} cards per round", f.settings.draw_per_round), 13.0, MUTED));
                             if let Some((_, p)) = taken_by {
                                 c.spawn(bold(&fonts, format!("Taken by {}", p.name), 14.0, Color::srgb(0.9, 0.5, 0.4)));
                             } else if mine {

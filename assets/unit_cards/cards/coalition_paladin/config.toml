@@ -1,6 +1,6 @@
 [Required]
 title = "Coalition Paladin"
-description = "Melee · 10 HP · supply +0 · 2× Crown Hammer"
+description = "Melee · 10 HP · supply -3 · 2× Crown Hammer"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#d4ac0d"
@@ -12,7 +12,7 @@ faction = "neutral"
 
 [Stats]
 hp = 10
-supply = 0
+supply = -3
 melee_dice = { crown_hammer = 2 }
 ranged_dice = {  }
 

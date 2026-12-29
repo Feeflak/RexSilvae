@@ -2,12 +2,13 @@
 title = "Coalition Host"
 
 [Units]
+coalition_quartermaster = 1
 coalition_footman = 3
 coalition_crossbow = 2
 
 [Scaling]
 per_round = { coalition_footman = 1 }
-per_two_rounds = { coalition_paladin = 1 }
+per_two_rounds = { coalition_paladin = 1, coalition_quartermaster = 1 }
 
 [banner]
 color = "#922b21"

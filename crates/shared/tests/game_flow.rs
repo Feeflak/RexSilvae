@@ -263,7 +263,7 @@ fn no_supply_forces_regroup() {
     let a = assets();
     let (mut s, coord) = combat_setup(&a);
     let defender = place_army(&mut s, Side::Player(0), coord, &[("rat_militia", 2)], &a);
-    let attacker = place_army(&mut s, Side::Player(1), coord, &[("boar_chargers", 2)], &a);
+    let attacker = place_army(&mut s, Side::Player(1), coord, &[("boar_chargers", 2), ("badger_baggage", 1)], &a);
     s.army_mut(attacker).unwrap().supply_stock = 0;
     s.begin_combat(&a);
     s.submit_strategy(0, defender, Strategy::Defense, &a).unwrap();
@@ -404,4 +404,56 @@ fn many_random_rounds_never_panic() {
     }
     assert!(s.round >= 3, "game progressed through rounds (round {})", s.round);
     s.to_toml().unwrap();
+}
+
+#[test]
+fn armies_gain_their_units_supply_every_round_anywhere() {
+    let a = assets();
+    let (mut s, coord) = combat_setup(&a);
+    // Revealed but not owned land.
+    let fed = place_army(&mut s, Side::Player(0), coord, &[("rat_militia", 2), ("badger_baggage", 1)], &a);
+    s.army_mut(fed).unwrap().supply_stock = 0;
+    s.finish_round(&a);
+    assert_eq!(s.army(fed).unwrap().supply_stock, 3);
+    s.army_mut(fed).unwrap().supply_stock = 19;
+    s.finish_round(&a);
+    assert_eq!(s.army(fed).unwrap().supply_stock, a.rules.supply.max_stock);
+    let hungry = place_army(&mut s, Side::Player(1), coord, &[("rat_militia", 2)], &a);
+    s.army_mut(hungry).unwrap().supply_stock = 1;
+    s.finish_round(&a);
+    assert_eq!(s.army(hungry).unwrap().supply_stock, 1);
+}
+
+#[test]
+fn neutral_armies_can_pay_for_their_fights() {
+    use rexsilvae_shared::map_gen::{army_supply_cost, army_supply_income, neutral_army};
+    let a = assets();
+    let mut ids = Default::default();
+    for id in a.neutral_armies.keys() {
+        let army = neutral_army(&a, id, 1, &mut ids).unwrap();
+        let (income, cost) = (army_supply_income(&army, &a), army_supply_cost(&army, &a));
+        assert!(cost > 0 && income >= cost, "{id}: +{income} -{cost}");
+        assert!(army.supply_stock >= cost, "{id} starts with {}", army.supply_stock);
+    }
+}
+
+#[test]
+fn a_lethal_strike_waits_for_the_player() {
+    let a = assets();
+    let (mut s, coord) = combat_setup(&a);
+    let defender = place_army(&mut s, Side::Player(0), coord, &[("rat_militia", 1)], &a);
+    let attacker = place_army(&mut s, Side::Player(1), coord, &[("rat_militia", 12)], &a);
+    s.begin_combat(&a);
+    s.submit_strategy(0, defender, Strategy::Regroup, &a).unwrap();
+    s.submit_strategy(1, attacker, Strategy::Attack { target: defender }, &a).unwrap();
+    // Nothing is destroyed and the battle is not over until damage is confirmed.
+    assert_eq!(s.phase, Phase::Combat);
+    assert!(s.combat.as_ref().unwrap().duel.as_ref().unwrap().pending.is_some());
+    assert!(s.army(defender).is_some());
+    // Confirming it records the loss.
+    let p = s.combat.as_ref().unwrap().duel.as_ref().unwrap().pending.clone().unwrap();
+    let hits = auto_assign(s.army(defender).unwrap(), &p, &a);
+    s.assign_hits(p.by_player, hits, &a).unwrap();
+    let l = s.battle_losses.iter().find(|l| l.army == defender).unwrap();
+    assert!(l.wiped_out && l.lost == ["rat_militia"], "{l:?}");
 }

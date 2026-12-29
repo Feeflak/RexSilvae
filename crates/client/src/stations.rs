@@ -3,12 +3,12 @@
 
 use bevy::prelude::*;
 use rexsilvae_shared::assets::{CardPick, TileTarget};
-use rexsilvae_shared::map_gen::army_supply_cost;
 use rexsilvae_shared::state::GameView;
 use rexsilvae_shared::types::{Army, CardKind, Side, TileState, UnitClass};
 
 use crate::board::WorldLabel;
 use crate::camera::station_pos;
+use crate::cards::BoardFace;
 use crate::card3d::{Card3d, CardAssets, CardKey, CardTextures, GlowState, H, Spawn3d, W, pile_height};
 use crate::play::{Play, Step, affordable, compute_step, valid_armies};
 use crate::theme::*;
@@ -31,7 +31,7 @@ impl Plugin for StationsPlugin {
 struct StationRoot(View);
 
 #[derive(Component)]
-struct StationLabel(View);
+pub struct StationLabel(pub View);
 
 const TABLE_Y: f32 = 0.02;
 
@@ -47,6 +47,21 @@ pub mod market_mat {
     pub const SLOTS: usize = 5;
     pub const DISCARD_X: f32 = 4.355;
     pub const ROW_STEP: f32 = 1.819;
+}
+
+/// Layout of `ArmyBoard.svg` in world units (1000 SVG units each), relative to
+/// the board's centre.
+pub mod army_board {
+    use bevy::math::Vec2;
+
+    pub const SIZE: Vec2 = Vec2::new(6.64, 3.08);
+    /// Card slot centres: two for melee (swords), then two for ranged (bows).
+    pub const SLOT_X: [f32; 4] = [-1.02, 0.21, 1.44, 2.63];
+    pub const SLOT_TOP: f32 = -0.987;
+    /// Room below the first card for the stacked ones.
+    pub const STACK: f32 = 0.9;
+    /// Longest stack that still shows every card's stats.
+    pub const FULL_STACK: usize = 5;
 }
 
 /// Hover behaviour of a table card: rise toward the camera and grow a little.
@@ -65,10 +80,13 @@ fn table_card(x: f32, z: f32, y: f32, h: Hover, glow: GlowState) -> Card3d {
     Card3d { rest: rest(x, z, y), hover_offset: h.0, hover_scale: h.1, glow, delay: 0.0, spawn_from: None }
 }
 
-fn label(commands: &mut Commands, fonts: &Fonts, view: View, pos: Vec3, text: String, color: Color, size: f32) {
+pub fn label(commands: &mut Commands, fonts: &Fonts, view: View, pos: Vec3, text: String, color: Color, size: f32) {
     commands.spawn((
         StationLabel(view),
-        WorldLabel { pos, views: &[View::Market, View::Deck, View::Army] },
+        WorldLabel { pos, views: match view {
+            View::Combat => &[View::Combat],
+            _ => &[View::Market, View::Deck, View::Army],
+        } },
         Node { position_type: PositionType::Absolute, padding: UiRect::axes(px(10), px(3)), border_radius: BorderRadius::all(px(8)), ..default() },
         BackgroundColor(Color::srgba(0.05, 0.07, 0.05, 0.82)),
         GlobalZIndex(-3),
@@ -88,6 +106,7 @@ fn build_stations(
     mut tex: ResMut<CardTextures>,
     mut images: ResMut<Assets<Image>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
     ca: Option<Res<CardAssets>>,
     roots: Query<(Entity, &StationRoot)>,
     labels: Query<(Entity, &StationLabel)>,
@@ -120,7 +139,7 @@ fn build_stations(
             }
         }
         let center = station_pos(v);
-        let mut sp = Spawn3d { tex: &mut tex, images: &mut images, mats: &mut mats, ca: &ca };
+        let mut sp = Spawn3d { tex: &mut tex, images: &mut images, mats: &mut mats, meshes: &mut meshes, ca: &ca };
         let mut new_labels: Vec<(Vec3, String, Color, f32)> = Vec::new();
         commands
             .spawn((StationRoot(v), Transform::from_translation(center), Visibility::default()))
@@ -136,7 +155,7 @@ fn build_stations(
     }
 }
 
-type Labels = Vec<(Vec3, String, Color, f32)>;
+pub type Labels = Vec<(Vec3, String, Color, f32)>;
 
 fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, step: Option<Step>) {
     let filter = match step {
@@ -241,54 +260,42 @@ fn armies(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
     sides.extend(view.players.iter().filter(|p| p.id != view.for_player).map(|p| Side::Player(p.id)));
     sides.push(Side::Neutral);
     let max_w = assets.ui.army.row_width;
+    let quad = sp.meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5)));
     let mut z = -3.6;
     for side in sides {
-        let list: Vec<(&rexsilvae_shared::types::Tile, &Army)> = view
+        let list: Vec<&Army> = view
             .tiles
             .values()
             .filter(|t| t.state != TileState::FaceDown)
-            .flat_map(|t| t.armies.iter().filter(|a| a.owner == side).map(move |a| (t, a)))
+            .flat_map(|t| t.armies.iter().filter(|a| a.owner == side))
             .collect();
-        let heading = match side {
-            Side::Player(p) if p == view.for_player => "Your armies".to_string(),
-            Side::Player(p) => format!("{}'s armies", view.players[p].name),
-            Side::Neutral => "Neutral forces".to_string(),
-        };
         if list.is_empty() && side == Side::Neutral {
             continue;
         }
-        labels.push((Vec3::new(0.0, 0.4, z - 0.3), heading, GOLD, 16.0));
-        z += 0.7;
         // Flow plates into rows, then centre each row.
-        let mut rows: Vec<Vec<(&rexsilvae_shared::types::Tile, &Army, f32, f32)>> = vec![vec![]];
+        let mut rows: Vec<Vec<(&Army, f32, f32)>> = vec![vec![]];
         let mut used = 0.0;
-        for (tile, army) in list {
-            let (w, d) = plate_size(army, assets);
+        for army in list {
+            let (w, d) = (army_board::SIZE.x, army_board::SIZE.y);
             if used + w > max_w && !rows.last().unwrap().is_empty() {
                 rows.push(vec![]);
                 used = 0.0;
             }
             used += w + 0.6;
-            rows.last_mut().unwrap().push((tile, army, w, d));
+            rows.last_mut().unwrap().push((army, w, d));
         }
         for row in rows {
             if row.is_empty() {
                 continue;
             }
-            let total: f32 = row.iter().map(|r| r.2).sum::<f32>() + 0.6 * (row.len() - 1) as f32;
+            let total: f32 = row.iter().map(|r| r.1).sum::<f32>() + 0.6 * (row.len() - 1) as f32;
             let mut x = -total / 2.0;
             let mut depth: f32 = 0.0;
-            for (tile, army, w, d) in row {
-                let color = crate::cards::side_color(view, army.owner, army);
+            for (army, w, d) in row {
                 let flash = valid.contains(&army.id);
-                plate(root, sp, view, assets, army, Vec3::new(x + w / 2.0, 0.0, z + d / 2.0), w, d, color, flash, labels);
-                let tname = assets.tiles.get(&tile.config_id).map(|t| t.required.title.as_str()).unwrap_or("?");
-                labels.push((
-                    Vec3::new(x + w / 2.0, 0.5, z - 0.05),
-                    format!("{} · supply {} (cost {}) · {tname}", crate::cards::army_title(view, army), army.supply_stock, army_supply_cost(army, assets)),
-                    INK,
-                    12.0,
-                ));
+                let border = flash.then(|| sp.ca.glow_mat.clone());
+                let look = PlateLook { border, click: flash, hits: None };
+                plate(root, sp, assets, view, army, Vec3::new(x + w / 2.0, 0.0, z + d / 2.0), &quad, look, labels);
                 x += w + 0.6;
                 depth = depth.max(d);
             }
@@ -298,56 +305,67 @@ fn armies(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
     }
 }
 
-/// Group units by type within a class row.
-fn groups<'a>(army: &'a Army, assets: &rexsilvae_shared::assets::AssetPack, melee: bool) -> Vec<(String, Vec<(usize, &'a rexsilvae_shared::types::UnitInstance)>)> {
-    let mut out: Vec<(String, Vec<(usize, &rexsilvae_shared::types::UnitInstance)>)> = Vec::new();
+/// Unit indices for the two slots of a class: each type stays together, and
+/// long stacks spill into the other slot.
+fn columns(army: &Army, assets: &rexsilvae_shared::assets::AssetPack, melee: bool) -> [Vec<usize>; 2] {
+    let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
     for (i, u) in army.units.iter().enumerate() {
-        let is_melee = assets.unit_class(&u.config_id) == UnitClass::Melee;
-        if is_melee != melee {
+        if (assets.unit_class(&u.config_id) == UnitClass::Melee) != melee {
             continue;
         }
-        match out.iter_mut().find(|(id, _)| *id == u.config_id) {
-            Some((_, v)) => v.push((i, u)),
-            None => out.push((u.config_id.clone(), vec![(i, u)])),
+        match groups.iter_mut().find(|(id, _)| *id == u.config_id) {
+            Some((_, v)) => v.push(i),
+            None => groups.push((&u.config_id, vec![i])),
         }
     }
-    out
+    groups.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
+    let mut cols: [Vec<usize>; 2] = Default::default();
+    for (_, units) in groups {
+        let shorter = usize::from(cols[1].len() < cols[0].len());
+        cols[shorter].extend(units);
+    }
+    loop {
+        let long = usize::from(cols[1].len() > cols[0].len());
+        if cols[long].len() <= army_board::FULL_STACK || cols[long].len() - cols[1 - long].len() < 2 {
+            return cols;
+        }
+        let moved = cols[long].pop().unwrap();
+        cols[1 - long].push(moved);
+    }
 }
 
-fn cascade_step(n: usize, cascade: f32) -> f32 {
-    if n <= 1 { 0.0 } else { cascade.min(1.6 / (n - 1) as f32) }
+/// Damage being assigned to a board's units.
+pub struct Hits<'a> {
+    /// Units that may take the next point.
+    pub legal: &'a [usize],
+    /// Points already assigned, per unit.
+    pub damage: &'a [(usize, i32)],
 }
 
-fn plate_size(army: &Army, assets: &rexsilvae_shared::assets::AssetPack) -> (f32, f32) {
-    let r = groups(army, assets, false);
-    let m = groups(army, assets, true);
-    let cols = r.len().max(m.len()).max(1);
-    let depth_of = |g: &Vec<(String, Vec<(usize, &rexsilvae_shared::types::UnitInstance)>)>| {
-        g.iter().map(|(_, v)| cascade_step(v.len(), assets.ui.army.cascade) * (v.len().saturating_sub(1)) as f32).fold(0.0, f32::max) + H
-    };
-    let rows_depth = (if r.is_empty() { 0.0 } else { depth_of(&r) + 0.25 }) + (if m.is_empty() { 0.0 } else { depth_of(&m) });
-    (cols as f32 * W * 1.08 + 0.4, rows_depth.max(H) + 0.5)
+/// How an army board is presented.
+#[derive(Default)]
+pub struct PlateLook<'a> {
+    /// Frame around the board.
+    pub border: Option<Handle<StandardMaterial>>,
+    /// Clicking the board selects the army.
+    pub click: bool,
+    /// Present while this board's units take damage.
+    pub hits: Option<Hits<'a>>,
 }
 
 #[allow(clippy::too_many_arguments)]
-fn plate(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, army: &Army, center: Vec3, w: f32, d: f32, color: Color, flash: bool, labels: &mut Labels) {
-    let wood = sp.mats.add(StandardMaterial { base_color: Color::srgb(0.33, 0.23, 0.15), perceptual_roughness: 0.85, ..default() });
-    let strip = sp.mats.add(StandardMaterial { base_color: color, unlit: true, ..default() });
+pub fn plate(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, assets: &rexsilvae_shared::assets::AssetPack, view: &GameView, army: &Army, center: Vec3, quad: &Handle<Mesh>, look: PlateLook, labels: &mut Labels) {
     let slab = sp.ca.slab.clone();
-    let glow = sp.ca.glow_mat.clone();
-    let ranged = groups(army, assets, false);
-    let melee = groups(army, assets, true);
     let mut plate = root.spawn((Transform::from_translation(center), Visibility::default()));
-    if flash {
+    if look.click {
         plate.insert(UiAction::Army(army.id));
     }
     plate.with_children(|p| {
-        p.spawn((Mesh3d(slab.clone()), MeshMaterial3d(wood), Transform::from_scale(Vec3::new(w / W, 6.0, d / H))));
-        p.spawn((Mesh3d(slab.clone()), MeshMaterial3d(strip), Transform::from_xyz(0.0, 0.04, -d / 2.0 + 0.08).with_scale(Vec3::new(w / W, 1.0, 0.12 / H))));
-        if flash {
-            // Border around the plate: four thin bars just outside its edges.
+        sp.board(p, BoardFace::new(view, assets, army), army_board::SIZE, quad.clone());
+        if let Some(border) = look.border {
+            // Four thin bars just outside the board's edges.
             const BAR: f32 = 0.07;
-            let (hw, hd) = (w * 0.48 + BAR / 2.0, d * 0.48 + BAR / 2.0);
+            let (hw, hd) = (army_board::SIZE.x / 2.0 + BAR / 2.0, army_board::SIZE.y / 2.0 + BAR / 2.0);
             for (at, size) in [
                 (Vec2::new(0.0, -hd), Vec2::new(2.0 * hw + BAR, BAR)),
                 (Vec2::new(0.0, hd), Vec2::new(2.0 * hw + BAR, BAR)),
@@ -355,36 +373,39 @@ fn plate(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, ass
                 (Vec2::new(hw, 0.0), Vec2::new(BAR, 2.0 * hd - BAR)),
             ] {
                 let bar = Transform::from_xyz(at.x, 0.03, at.y).with_scale(Vec3::new(size.x / (W * 0.96), 4.0, size.y / (H * 0.96)));
-                p.spawn((Mesh3d(slab.clone()), MeshMaterial3d(glow.clone()), bar, Pickable::IGNORE));
+                p.spawn((Mesh3d(slab.clone()), MeshMaterial3d(border.clone()), bar, Pickable::IGNORE));
             }
         }
-        // Unit cards: ranged row above the melee row; same-type units cascade so
-        // only the stats strip of the cards underneath shows.
-        let mut z = -d / 2.0 + 0.3 + H / 2.0;
-        for row in [ranged, melee] {
-            if row.is_empty() {
-                continue;
-            }
-            let mut row_depth: f32 = 0.0;
-            for (col, (unit_id, units)) in row.iter().enumerate() {
-                let x = -w / 2.0 + 0.2 + W * 0.54 + col as f32 * W * 1.08;
-                let step = cascade_step(units.len(), assets.ui.army.cascade);
-                let n = units.len();
-                for (k, (_, u)) in units.iter().enumerate() {
-                    // Later cards sit higher on the plate (lower z) and on top.
-                    let cz = z + (n - 1 - k) as f32 * step;
-                    let a = &assets.ui.army;
-                    let card = table_card(x, cz, 0.07 + k as f32 * 0.006, Hover(Vec3::new(0.0, a.hover_lift, a.hover_lift * 0.6), a.hover_scale), GlowState::None);
-                    sp.card(p, CardKey { kind: CardKind::Unit, id: unit_id.clone(), price: false }, card, false, ());
-                    let max = assets.unit(&u.config_id).map(|c| c.stats.hp).unwrap_or(u.hp);
-                    if u.hp < max {
-                        labels.push((center + Vec3::new(x + W * 0.3, 0.3, cz + H * 0.42), format!("♥{}/{max}", u.hp), Color::srgb(1.0, 0.5, 0.45), 11.0));
-                    }
+        // Unit cards cascade downward in their slots, so the stats along the
+        // bottom edge of every covered card stay readable.
+        let slots = columns(army, assets, true).into_iter().chain(columns(army, assets, false));
+        for (col, units) in slots.enumerate() {
+            let x = army_board::SLOT_X[col];
+            let n = units.len();
+            let step = if n <= 1 { 0.0 } else { assets.ui.army.cascade.min(army_board::STACK / (n - 1) as f32) };
+            for (k, &i) in units.iter().enumerate() {
+                let u = &army.units[i];
+                // Later cards sit higher on the board (lower z) and on top.
+                let cz = army_board::SLOT_TOP + 0.03 + H / 2.0 + (n - 1 - k) as f32 * step;
+                let a = &assets.ui.army;
+                let legal = look.hits.as_ref().is_some_and(|h| h.legal.contains(&i));
+                let hover = Hover(Vec3::new(0.0, a.hover_lift, a.hover_lift * 0.6), a.hover_scale);
+                let glow = if legal { GlowState::Flash } else { GlowState::None };
+                let card = table_card(x, cz, 0.05 + k as f32 * 0.006, hover, glow);
+                let key = CardKey { kind: CardKind::Unit, id: u.config_id.clone(), price: false };
+                let dealt = look.hits.as_ref().map_or(0, |h| h.damage.iter().filter(|(j, _)| *j == i).map(|(_, d)| d).sum::<i32>());
+                if look.hits.is_some() {
+                    sp.card(p, key, card, dealt >= u.hp, (UiAction::HitUnit(i),));
+                } else {
+                    sp.card(p, key, card, false, ());
                 }
-                row_depth = row_depth.max(step * (n.saturating_sub(1)) as f32 + H);
+                let max = assets.unit(&u.config_id).map(|c| c.stats.hp).unwrap_or(u.hp);
+                if dealt > 0 || u.hp < max {
+                    let text = if dealt > 0 { format!("♥{} → {}", u.hp, u.hp - dealt) } else { format!("♥{}/{max}", u.hp) };
+                    let color = if dealt > 0 { FLASH } else { Color::srgb(1.0, 0.5, 0.45) };
+                    labels.push((center + Vec3::new(x + W * 0.2, 0.3, cz + H * 0.42), text, color, if dealt > 0 { 15.0 } else { 11.0 }));
+                }
             }
-            z += row_depth + 0.25;
         }
     });
-    let _ = view;
 }

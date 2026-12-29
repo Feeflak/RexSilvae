@@ -6,6 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
+use bevy::light::NotShadowCaster;
 use bevy::math::Affine2;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -26,6 +27,7 @@ impl Plugin for BoardPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Highlights>()
             .init_resource::<BoardCache>()
+            .add_systems(Startup, setup_banner)
             .add_systems(Startup, (setup_meshes, setup_table).chain())
             .add_systems(
                 Update,
@@ -233,7 +235,7 @@ fn part(m: &BoardMeshes, mesh: &Handle<Mesh>, mat: Handle<StandardMaterial>, t: 
 
 // -------------------------------------------------------------------- table
 
-const TABLE_SIZE: Vec2 = Vec2::new(84.0, 62.0);
+const TABLE_SIZE: Vec2 = Vec2::new(84.0, 96.0);
 /// World units covered by one repeat of the table texture.
 const TABLE_TILE: f32 = 16.0;
 
@@ -242,7 +244,7 @@ fn market_material(commands: &mut Commands, mats: &mut Assets<StandardMaterial>,
     // Unlit, so the printed colours come out as drawn.
     let material = mats.add(StandardMaterial { base_color: Color::srgb(0.29, 0.35, 0.27), unlit: true, ..default() });
     if root.exists("market_background.png") {
-        let texture = load_smooth(commands, server, "market_background.png".into(), Some(material.clone()));
+        let texture = load_smooth(commands, server, "market_background.png".into());
         if let Some(mut m) = mats.get_mut(&material) {
             m.base_color = Color::WHITE;
             m.base_color_texture = Some(texture);
@@ -282,8 +284,7 @@ fn table_material(commands: &mut Commands, mats: &mut Assets<StandardMaterial>, 
         uv_transform: Affine2::from_scale(TABLE_SIZE / TABLE_TILE),
         ..default()
     });
-    let entries: Vec<_> = pending.into_iter().map(|h| (h, Some(material.clone()))).collect();
-    commands.queue(move |world: &mut World| world.get_resource_or_init::<PendingMipmaps>().0.extend(entries));
+    queue_mipmaps(commands, pending);
     material
 }
 
@@ -298,22 +299,24 @@ fn setup_table(
     root: Res<AssetsRoot>,
 ) {
     let wood = table_material(&mut commands, &mut mats, &server, &root);
-    let felt = mats.add(StandardMaterial { base_color: Color::srgb(0.12, 0.22, 0.14), perceptual_roughness: 1.0, ..default() });
     let slab = Mesh::from(Cuboid::new(TABLE_SIZE.x, 0.6, TABLE_SIZE.y)).with_generated_tangents().expect("cuboid has UVs");
     commands.spawn((Mesh3d(meshes.add(slab)), MeshMaterial3d(wood), Transform::from_xyz(0.0, -0.4, -1.0)));
+    // Invisible click areas over the map and the card stations: clicking one in
+    // the Overview flies there.
+    let unseen = mats.add(StandardMaterial { base_color: Color::NONE, unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
     commands.spawn((
         Mesh3d(meshes.add(Cylinder::new(9.5, 0.1).mesh().resolution(6))),
-        MeshMaterial3d(felt.clone()),
+        MeshMaterial3d(unseen.clone()),
         Transform::from_xyz(0.0, -0.08, 0.0).with_rotation(Quat::from_rotation_y(PI / 6.0)),
+        NotShadowCaster,
         UiAction::Nav(View::Map),
     ));
-    // Felt mats under each card station; clicking one in the Overview flies there.
-    let mat_felt = mats.add(StandardMaterial { base_color: Color::srgb(0.10, 0.17, 0.12), perceptual_roughness: 1.0, ..default() });
-    for (v, size) in [(View::Deck, Vec2::new(17.0, 8.6)), (View::Army, Vec2::new(24.0, 22.0))] {
+    for (v, size) in [(View::Deck, Vec2::new(15.0, 8.6)), (View::Army, Vec2::new(15.0, 18.0))] {
         commands.spawn((
             Mesh3d(meshes.add(Cuboid::new(size.x, 0.05, size.y))),
-            MeshMaterial3d(mat_felt.clone()),
+            MeshMaterial3d(unseen.clone()),
             Transform::from_translation(station_pos(v) + Vec3::new(if v == View::Deck { 0.4 } else { 0.0 }, -0.08, if v == View::Army { 1.0 } else { 0.0 })),
+            NotShadowCaster,
             UiAction::Nav(v),
         ));
     }
@@ -346,7 +349,7 @@ fn setup_table(
         (View::Army, "Armies", station_pos(View::Army) + Vec3::new(0.0, 1.0, -10.5)),
         (View::Market, "Market", station_pos(View::Market) + Vec3::new(0.0, 1.0, -4.6)),
         (View::Codex, "Dice Codex", station_pos(View::Codex) + Vec3::new(0.0, 2.0, 0.0)),
-        (View::Map, "Map", Vec3::new(0.0, 0.5, 8.0)),
+        (View::Map, "Map", Vec3::new(0.0, 0.5, -8.8)),
     ] {
         commands.spawn((
             WorldLabel { pos, views: &[View::Overview] },
@@ -405,13 +408,12 @@ fn sync_board(
     mut mats: ResMut<Assets<StandardMaterial>>,
     server: Res<AssetServer>,
     root: Res<AssetsRoot>,
-    fonts: Res<Fonts>,
     mut tiles: Query<(Entity, &mut TileVisual, &Children)>,
+    mut banner: ResMut<Banner>,
     bodies: Query<Entity, With<TileBody>>,
     contents: Query<Entity, With<TileContent>>,
     army_groups: Query<Entity, With<TileArmies>>,
     rings: Query<Entity, With<OwnerRing>>,
-    labels: Query<(Entity, &ArmyLabel)>,
     mut seen: Local<u64>,
 ) {
     if *seen == client.version {
@@ -508,18 +510,11 @@ fn sync_board(
                     commands.entity(c).despawn();
                 }
             }
-            for (e, l) in &labels {
-                if l.tile == tile.coord {
-                    commands.entity(e).despawn();
-                }
-            }
             if tile.armies.is_empty() {
                 continue;
             }
-            let base = world(tile.coord) + Vec3::Y * TILE_H;
             let mut group = commands.spawn((TileArmies, Transform::from_xyz(0.0, TILE_H / 2.0, 0.0), Visibility::default()));
             let n = tile.armies.len();
-            let mut label_specs = Vec::new();
             group.with_children(|g| {
                 for (i, army) in tile.armies.iter().enumerate() {
                     let offset = army_offset(i, n, tile.coord == HexCoord::CENTER);
@@ -527,27 +522,11 @@ fn sync_board(
                         Side::Player(p) => view.players.get(p).map(|pl| pl.color.clone()).unwrap_or_default(),
                         Side::Neutral => if army.title.contains("Coalition") { "#922b21".into() } else { "#7f8c8d".into() },
                     };
-                    spawn_banner(g, &m, &mut cache, &mut mats, army, &color, offset);
-                    label_specs.push((army.id, base + offset + Vec3::Y * 1.05, banner_text(army, view), color));
+                    spawn_banner(g, &m, &mut banner, &mut cache, &mut mats, army, &color, offset);
                 }
             });
             let gid = group.id();
             commands.entity(entity).add_child(gid);
-            for (army, pos, text, color) in label_specs {
-                commands.spawn((
-                    BoardEntity,
-                    ArmyLabel { tile: tile.coord, army },
-                    WorldLabel { pos, views: &[View::Map, View::Combat, View::Overview] },
-                    Node { position_type: PositionType::Absolute, padding: UiRect::axes(px(6), px(2)), border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(6)), ..default() },
-                    BackgroundColor(Color::srgba(0.05, 0.06, 0.05, 0.82)),
-                    BorderColor::all(hex_color(&color)),
-                    UiAction::Army(army),
-                    GlobalZIndex(-4),
-                    Text::new(text),
-                    font(&fonts.bold, 13.0),
-                    TextColor(INK),
-                ));
-            }
         }
     }
     if spawned_any {
@@ -556,46 +535,102 @@ fn sync_board(
     }
 }
 
-#[derive(Component)]
-struct ArmyLabel {
-    tile: HexCoord,
-    #[allow(dead_code)]
-    army: u64,
-}
-
-fn banner_text(army: &Army, view: &rexsilvae_shared::state::GameView) -> String {
-    let units = army.units.len();
-    match army.owner {
-        Side::Player(p) => format!("{} {}-{} · {units}", view.players.get(p).map(|pl| initials(&pl.name)).unwrap_or_default(), p + 1, army.index),
-        Side::Neutral => {
-            let t = if army.title.is_empty() { "Neutral".to_string() } else { army.title.clone() };
-            format!("{t} · {units}")
-        }
-    }
-}
-
-fn initials(name: &str) -> String {
-    name.chars().take(3).collect()
-}
-
 fn army_offset(i: usize, n: usize, center: bool) -> Vec3 {
     if center {
         let a = i as f32 * TAU / n.max(1) as f32 + 0.6;
         return Vec3::new(a.cos() * 0.6, 0.0, a.sin() * 0.6);
     }
-    let x = (i as f32 - (n as f32 - 1.0) / 2.0) * 0.36;
+    // The flag hangs to the right of its pole, so the group sits a little left.
+    let x = (i as f32 - (n as f32 - 1.0) / 2.0) * 0.5 - 0.16;
     Vec3::new(x, 0.0, 0.18)
 }
 
-fn spawn_banner(g: &mut ChildSpawnerCommands, m: &BoardMeshes, cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, army: &Army, color: &str, offset: Vec3) {
-    let dark = color_mat(cache, mats, "#2b2016");
-    let flag = color_mat(cache, mats, color);
+/// The army banner modelled in Onshape, prepared by `tools/make_banner.py`.
+#[derive(Resource)]
+struct Banner {
+    pole: Handle<Mesh>,
+    flag: Handle<Mesh>,
+    number: Handle<Mesh>,
+    wood: Handle<StandardMaterial>,
+    cloth: StandardMaterial,
+    cloth_by_color: HashMap<String, Handle<StandardMaterial>>,
+    numbers: Handle<Image>,
+    number_mats: HashMap<u32, Handle<StandardMaterial>>,
+}
+
+fn setup_banner(mut commands: Commands, mut mats: ResMut<Assets<StandardMaterial>>, server: Res<AssetServer>) {
+    let mesh = |i: usize| server.load(GltfAssetLabel::Primitive { mesh: i, primitive: 0 }.from_asset("banner/game/banner.glb"));
+    let mut textures = Vec::new();
+    let mut surface = |name: &str| {
+        let mut load = |map: &str, is_srgb: bool| {
+            let texture: Handle<Image> = server
+                .load_builder()
+                .with_settings(move |s: &mut ImageLoaderSettings| {
+                    s.is_srgb = is_srgb;
+                    let mut sampler = ImageSamplerDescriptor::linear();
+                    sampler.set_address_mode(ImageAddressMode::Repeat).set_anisotropic_filter(8);
+                    s.sampler = ImageSampler::Descriptor(sampler);
+                })
+                .load(format!("banner/game/{name}_{map}.jpg"));
+            textures.push(texture.clone());
+            texture
+        };
+        let arm = load("arm", false);
+        StandardMaterial {
+            base_color_texture: Some(load("diff", true)),
+            normal_map_texture: Some(load("norm", false)),
+            occlusion_texture: Some(arm.clone()),
+            metallic_roughness_texture: Some(arm),
+            perceptual_roughness: 1.0,
+            metallic: 0.0,
+            ..default()
+        }
+    };
+    let wood = mats.add(surface("wood"));
+    let cloth = StandardMaterial { double_sided: true, cull_mode: None, uv_transform: Affine2::from_scale(Vec2::new(2.0, 1.3)), ..surface("cloth") };
+    queue_mipmaps(&mut commands, textures);
+    let numbers = load_smooth(&mut commands, &server, "banner/game/numbers.png".into());
+    commands.insert_resource(Banner {
+        pole: mesh(0),
+        flag: mesh(1),
+        number: mesh(2),
+        wood,
+        cloth,
+        cloth_by_color: HashMap::new(),
+        numbers,
+        number_mats: HashMap::new(),
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_banner(g: &mut ChildSpawnerCommands, m: &BoardMeshes, banner: &mut Banner, cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, army: &Army, color: &str, offset: Vec3) {
+    let cloth = banner
+        .cloth_by_color
+        .entry(color.to_string())
+        .or_insert_with(|| mats.add(StandardMaterial { base_color: hex_color(color), ..banner.cloth.clone() }))
+        .clone();
+    // The sheet holds 0-99, ten to a row.
+    let index = army.index % 100;
+    let numbers = banner.numbers.clone();
+    let number = banner
+        .number_mats
+        .entry(index)
+        .or_insert_with(|| {
+            let cell = Vec2::new((index % 10) as f32, (index / 10) as f32) * 0.1;
+            mats.add(StandardMaterial {
+                base_color_texture: Some(numbers),
+                uv_transform: Affine2::from_scale_angle_translation(Vec2::splat(0.1), 0.0, cell),
+                alpha_mode: AlphaMode::Blend,
+                perceptual_roughness: 1.0,
+                ..default()
+            })
+        })
+        .clone();
     g.spawn((BannerVisual { army: army.id }, UiAction::Army(army.id), Transform::from_translation(offset), Visibility::default()))
         .with_children(|b| {
-            b.spawn(part(m, &m.cyl, dark.clone(), Transform::from_xyz(0.0, 0.02, 0.0).with_scale(Vec3::new(0.24, 0.04, 0.24))));
-            b.spawn(part(m, &m.cyl, dark.clone(), Transform::from_xyz(0.0, 0.38, 0.0).with_scale(Vec3::new(0.04, 0.72, 0.04))));
-            b.spawn(part(m, &m.cube, flag.clone(), Transform::from_xyz(0.15, 0.6, 0.0).with_scale(Vec3::new(0.28, 0.2, 0.025))));
-            b.spawn(part(m, &m.cone, flag, Transform::from_xyz(0.0, 0.77, 0.0).with_scale(Vec3::new(0.06, 0.08, 0.06))));
+            b.spawn((Mesh3d(banner.pole.clone()), MeshMaterial3d(banner.wood.clone())));
+            b.spawn((Mesh3d(banner.flag.clone()), MeshMaterial3d(cloth)));
+            b.spawn((Mesh3d(banner.number.clone()), MeshMaterial3d(number), NotShadowCaster));
             // Soldiers: one small figure per few units.
             let figures = army.units.len().div_ceil(3).min(6);
             for k in 0..figures {

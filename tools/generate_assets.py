@@ -340,7 +340,7 @@ BUILDINGS = {
                 "+1 <metal>, and +1 <metal> per metal node on this tile. Upkeep 1 <wood>.", "The forest's first chimney."),
     "steelworks": ("Steelworks", 4, {"wood": 4, "metal": 5}, {"steel": 1}, {"wood": 1, "metal": 1}, None, "#2e4053", True, 1, "",
                    "+1 <steel> every round. Upkeep 1 <wood>, 1 <metal>.", "Where metal learns discipline."),
-    "war_camp": ("War Camp", 2, {"wood": 4, "food": 3}, {"supply": 3}, {"food": 2}, None, "#922b21", True, 2, "",
+    "war_camp": ("War Camp", 2, {"wood": 4, "food": 3}, {"supply": 3}, {"food": 2}, None, "#922b21", False, 2, "",
                  "+3 <supply> production for your armies. Upkeep 2 <food>.", "Tents, drums and a lot of porridge."),
     "owl_library": ("Owl Library", 3, {"wood": 3, "metal": 2}, {"draw": 1}, {"food": 1}, None, "#1f618d", True, 1, "",
                     "Draw +1 card every round. Upkeep 1 <food>.", "Shhh."),

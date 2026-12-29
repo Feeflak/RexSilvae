@@ -5,7 +5,7 @@ tier = 2
 ilustration = "./ilustration.png"
 accent = "#922b21"
 flavor = "Tents, drums and a lot of porridge."
-market = true
+market = false # did nothing but supply territory; needs a new effect
 copies = 2
 faction = ""
 

@@ -1,6 +1,6 @@
 [Required]
 title = "Crow Bandit"
-description = "Ranged · 2 HP · supply +0 · 2× Pebble Sling"
+description = "Ranged · 2 HP · supply -1 · 2× Pebble Sling"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#283747"
@@ -12,7 +12,7 @@ faction = "neutral"
 
 [Stats]
 hp = 2
-supply = 0
+supply = -1
 melee_dice = {  }
 ranged_dice = { pebble_sling = 2 }
 

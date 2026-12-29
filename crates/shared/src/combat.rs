@@ -6,10 +6,22 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::AssetPack;
-use crate::map_gen::army_supply_cost;
+use crate::map_gen::{add_supply, army_supply_cost, army_supply_income};
 use crate::state::GameState;
 use crate::targeting;
 use crate::types::{Army, HexCoord, NotificationKind, Phase, Side, Strategy, UnitClass};
+
+/// What one army lost in this round's battles, kept after they end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArmyLosses {
+    pub army: u64,
+    pub side: Side,
+    pub index: u32,
+    /// Config ids of the units lost, one entry each.
+    pub lost: Vec<String>,
+    /// Nothing is left of the army.
+    pub wiped_out: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CombatState {
@@ -290,10 +302,11 @@ pub fn auto_assign(target: &Army, pending: &PendingStrike, assets: &AssetPack) -
     out
 }
 
-/// True when the assignment has no meaningful choice (server auto-applies it).
-fn trivial(target: &Army, pending: &PendingStrike) -> bool {
+/// True when the damage can only go one way (the client fills it in, and the
+/// player just confirms).
+pub fn forced_assignment(target: &Army, pending: &PendingStrike) -> bool {
     let living = target.units.iter().filter(|u| u.hp > 0).count();
-    pending.melee + pending.ranged == 0 || living <= 1 || pending.melee + pending.ranged >= living_hp(target)
+    living <= 1 || pending.melee + pending.ranged >= living_hp(target)
 }
 
 // ---------------------------------------------------------------------------
@@ -323,7 +336,10 @@ impl GameState {
 
     fn army_label(&self, id: u64) -> String {
         self.army(id)
-            .map(|a| if a.title.is_empty() { a.label() } else { format!("{} ({})", a.label(), a.title) })
+            .map(|a| match a.owner {
+                Side::Player(p) => format!("{}'s army {}", self.players[p].name, a.index),
+                Side::Neutral => format!("Neutral army {}", a.index),
+            })
             .unwrap_or_else(|| format!("army #{id}"))
     }
 
@@ -331,6 +347,7 @@ impl GameState {
     pub fn begin_combat(&mut self, assets: &AssetPack) {
         let queue: Vec<HexCoord> = self.tiles.values().filter(|t| t.sides().len() >= 2).map(|t| t.coord).collect();
         self.combat = Some(CombatState { queue, duel: None, log: vec![], history: vec![] });
+        self.battle_losses.clear();
         self.phase = Phase::Combat;
         self.next_fight(assets);
     }
@@ -394,7 +411,7 @@ impl GameState {
             Side::Player(p) => st.players[p].name.clone(),
             Side::Neutral => "the neutral forces".to_string(),
         };
-        let msg = format!("Battle at {tile}: {} defends against {}", side_name(champion, self), side_name(challenger, self));
+        let msg = format!("Battle at {tile}: {} (defending) against {}", side_name(champion, self), side_name(challenger, self));
         self.clog(msg.clone());
         self.notify(None, NotificationKind::Warning, msg);
         if let Some(c) = neutral_controller {
@@ -447,6 +464,12 @@ impl GameState {
                 retaliated: false,
             })
             .collect();
+        let joining: Vec<ArmyLosses> = armies
+            .iter()
+            .filter(|a| !self.battle_losses.iter().any(|l| l.army == a.id))
+            .map(|a| ArmyLosses { army: a.id, side: a.owner, index: a.index, lost: vec![], wiped_out: false })
+            .collect();
+        self.battle_losses.extend(joining);
         let d = self.duel_mut().unwrap();
         d.orders = orders;
         d.queue.clear();
@@ -549,17 +572,12 @@ impl GameState {
         }
     }
 
+    /// Regrouping gains one extra round of the army's supply income.
     fn regroup(&mut self, army_id: u64, assets: &AssetPack) {
         let Some(army) = self.army(army_id) else { return };
-        let prod = match army.owner {
-            Side::Player(p) => self.supply_production(p, assets),
-            Side::Neutral => army_supply_cost(army, assets).max(assets.rules.neutrals.min_production),
-        };
-        let cap = prod * 2;
+        let gain = army_supply_income(army, assets);
         let a = self.army_mut(army_id).unwrap();
-        if a.supply_stock < cap {
-            a.supply_stock = (a.supply_stock + prod).min(cap);
-        }
+        add_supply(a, gain, assets);
         let stock = a.supply_stock;
         let label = self.army_label(army_id);
         self.clog(format!("{label} regroups (supply {stock})"));
@@ -612,7 +630,7 @@ impl GameState {
                         o.revealed = true;
                     }
                     self.roll_strike(id, target, strategy, false, assets);
-                    self.auto_resolve_if_trivial(assets);
+                    self.skip_if_harmless(assets);
                 }
             }
         }
@@ -680,12 +698,11 @@ impl GameState {
         d.pending = Some(PendingStrike { attacker, target, by_player, melee, ranged, dice, retaliation, exposed });
     }
 
-    fn auto_resolve_if_trivial(&mut self, assets: &AssetPack) {
+    /// A strike that rolled no damage needs no confirmation.
+    fn skip_if_harmless(&mut self, assets: &AssetPack) {
         let Some(p) = self.duel().and_then(|d| d.pending.clone()) else { return };
-        let Some(target) = self.army(p.target).cloned() else { return };
-        if trivial(&target, &p) {
-            let a = auto_assign(&target, &p, assets);
-            let _ = self.apply_assignment(p.by_player, a, assets);
+        if p.melee + p.ranged == 0 {
+            let _ = self.apply_assignment(p.by_player, HitAssignment::default(), assets);
         }
     }
 
@@ -702,8 +719,12 @@ impl GameState {
         let p = self.duel().and_then(|d| d.pending.clone()).ok_or("no damage to assign")?;
         let target = self.army(p.target).cloned().ok_or("target army vanished")?;
         let damaged = check_assignment(&target, &p, &assignment, assets)?;
-        let before = target.units.iter().filter(|u| u.hp > 0).count();
-        let after = damaged.units.iter().filter(|u| u.hp > 0).count();
+        // Named now: a wiped out army can no longer be looked up.
+        let label = self.army_label(p.target);
+        let lost: Vec<String> = damaged.units.iter().filter(|u| u.hp <= 0).map(|u| u.config_id.clone()).collect();
+        let wiped_out = damaged.units.iter().all(|u| u.hp <= 0);
+        self.record_losses(p.target, &lost, wiped_out);
+        let lost = lost.iter().map(|id| assets.unit(id).map(|c| c.required.title.as_str()).unwrap_or(id)).collect::<Vec<_>>().join(", ");
         // Apply and remove destroyed units.
         let tile = self.find_army_tile(p.target).unwrap();
         {
@@ -713,13 +734,11 @@ impl GameState {
             }
             t.armies.retain(|a| !a.units.is_empty());
         }
-        let label = self.army_label(p.target);
-        let lost = before - after;
-        if lost > 0 {
-            self.clog(format!("{label} loses {lost} unit(s)"));
+        if !lost.is_empty() {
+            self.clog(format!("{label} loses {lost}"));
         }
         if self.army(p.target).is_none() {
-            self.clog(format!("Army #{} has been destroyed", p.target));
+            self.clog(format!("{label} is destroyed"));
         }
         let d = self.duel_mut().unwrap();
         d.pending = None;
@@ -741,7 +760,7 @@ impl GameState {
                         order.revealed = true;
                     }
                     self.roll_strike(p.target, p.attacker, Strategy::Defense, true, assets);
-                    self.auto_resolve_if_trivial(assets);
+                    self.skip_if_harmless(assets);
                     if self.duel().is_some_and(|d| d.pending.is_some()) {
                         return Ok(());
                     }
@@ -840,12 +859,22 @@ impl GameState {
                     let label = self.army_label(id);
                     if alive {
                         self.clog(format!("{label} scatters"));
+                        // Survivors with nowhere to go are lost too.
+                        let rest: Vec<String> = self.army(id).map(|a| a.units.iter().map(|u| u.config_id.clone()).collect()).unwrap_or_default();
+                        self.record_losses(id, &rest, true);
                     }
                     if let Some(t) = self.tile_mut(tile) {
                         t.armies.retain(|a| a.id != id);
                     }
                 }
             }
+        }
+    }
+
+    fn record_losses(&mut self, army: u64, units: &[String], wiped_out: bool) {
+        if let Some(l) = self.battle_losses.iter_mut().find(|l| l.army == army) {
+            l.lost.extend_from_slice(units);
+            l.wiped_out |= wiped_out;
         }
     }
 

@@ -16,7 +16,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::PrimaryWindow;
 use rexsilvae_shared::types::CardKind;
 
-use crate::cards::{CARD_H, CARD_W, CardLook, Ctx, spawn_card};
+use crate::cards::{BOARD_H, BOARD_W, BoardFace, CARD_H, CARD_W, CardLook, Ctx, OrderFace, spawn_board, spawn_card, spawn_order};
 use crate::theme::*;
 use crate::Client;
 
@@ -116,10 +116,18 @@ pub struct CardKey {
     pub price: bool,
 }
 
+/// Anything drawn once into a texture by an offscreen camera.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum FaceKey {
+    Card(CardKey),
+    Board(BoardFace),
+    Order(OrderFace),
+}
+
 #[derive(Resource, Default)]
 pub struct CardTextures {
-    map: HashMap<CardKey, Handle<Image>>,
-    pending: Vec<(CardKey, Handle<Image>)>,
+    map: HashMap<FaceKey, Handle<Image>>,
+    pending: Vec<(FaceKey, Handle<Image>)>,
     mats: HashMap<(AssetId<Image>, bool), Handle<StandardMaterial>>,
     /// Texture pixels per card layout pixel, chosen from the screen size.
     scale: Option<f32>,
@@ -191,7 +199,7 @@ fn setup_card_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, m
     for (k, folder, c) in [(CardKind::Action, "action_cards", "#3b5a40"), (CardKind::Unit, "unit_cards", "#6a3b3b"), (CardKind::Building, "building_cards", "#3b4a7a")] {
         let material = mats.add(StandardMaterial { base_color: hex_color(c), unlit: true, ..default() });
         if let Some(path) = root.art(folder, "reverse_art.png") {
-            let back = load_smooth(&mut commands, &server, path, Some(material.clone()));
+            let back = load_smooth(&mut commands, &server, path);
             if let Some(mut m) = mats.get_mut(&material) {
                 m.base_color = Color::WHITE;
                 m.base_color_texture = Some(back);
@@ -217,13 +225,22 @@ fn setup_card_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, m
 impl CardTextures {
     /// Texture for a card face; rendered on demand.
     pub fn texture(&mut self, images: &mut Assets<Image>, key: CardKey) -> Handle<Image> {
+        self.face_texture(images, FaceKey::Card(key))
+    }
+
+    fn face_texture(&mut self, images: &mut Assets<Image>, key: FaceKey) -> Handle<Image> {
         if let Some(h) = self.map.get(&key) {
             return h.clone();
         }
-        let scale = self.scale.unwrap_or(2.0);
-        let mut image = Image::new_target_texture((CARD_W * scale) as u32, (CARD_H * scale) as u32, TextureFormat::Rgba8UnormSrgb, None);
-        // Paper colour until the face has been drawn, rather than a black flash.
-        let paper = PAPER.to_srgba().to_u8_array();
+        let (size, scale) = face_size(&key, self.scale.unwrap_or(2.0));
+        let size = size * scale;
+        let mut image = Image::new_target_texture(size.x as u32, size.y as u32, TextureFormat::Rgba8UnormSrgb, None);
+        // Paper colour until a card has been drawn, rather than a black flash.
+        // Boards start transparent.
+        let paper = match key {
+            FaceKey::Card(_) | FaceKey::Order(_) => PAPER.to_srgba().to_u8_array(),
+            FaceKey::Board(_) => [0; 4],
+        };
         image.data.iter_mut().for_each(|d| d.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&paper)));
         image.sampler = smooth_sampler();
         let h = images.add(image);
@@ -247,6 +264,15 @@ impl CardTextures {
     }
 }
 
+/// Layout size of a face and the texture pixels per layout pixel.
+fn face_size(key: &FaceKey, scale: f32) -> (Vec2, f32) {
+    match key {
+        FaceKey::Card(_) | FaceKey::Order(_) => (Vec2::new(CARD_W, CARD_H), scale),
+        // Boards are large already.
+        FaceKey::Board(_) => (Vec2::new(BOARD_W, BOARD_H), scale.min(2.5)),
+    }
+}
+
 /// Slabs drawn for a pile of `count` cards.
 fn pile_layers(count: usize) -> usize {
     count.div_ceil(2).min(24)
@@ -262,6 +288,7 @@ pub struct Spawn3d<'a> {
     pub tex: &'a mut CardTextures,
     pub images: &'a mut Assets<Image>,
     pub mats: &'a mut Assets<StandardMaterial>,
+    pub meshes: &'a mut Assets<Mesh>,
     pub ca: &'a CardAssets,
 }
 
@@ -271,6 +298,23 @@ impl Spawn3d<'_> {
         let kind = key.kind;
         let tex = self.tex.texture(self.images, key);
         let mat = self.tex.material(self.mats, &tex, dim);
+        self.mounted(parent, mat, self.ca.back_mats[&kind].clone(), card, extra)
+    }
+
+    /// A battle order card; `None` lies face down, keeping the order secret.
+    pub fn order(&mut self, parent: &mut ChildSpawnerCommands, face: Option<OrderFace>, card: Card3d, dim: bool, extra: impl Bundle) -> Entity {
+        let back = self.ca.back_mats[&CardKind::Action].clone();
+        let mat = match face {
+            Some(face) => {
+                let tex = self.tex.face_texture(self.images, FaceKey::Order(face));
+                self.tex.material(self.mats, &tex, dim)
+            }
+            None => back.clone(),
+        };
+        self.mounted(parent, mat, back, card, extra)
+    }
+
+    fn mounted(&mut self, parent: &mut ChildSpawnerCommands, mat: Handle<StandardMaterial>, back: Handle<StandardMaterial>, card: Card3d, extra: impl Bundle) -> Entity {
         let glow = card.glow;
         let start = match card.spawn_from {
             Some(p) => Transform { translation: p, ..card.rest },
@@ -282,7 +326,7 @@ impl Spawn3d<'_> {
                 c.spawn((Mesh3d(self.ca.face.clone()), MeshMaterial3d(mat), Transform::from_xyz(0.0, 0.004, 0.0), NotShadowCaster));
                 c.spawn((
                     Mesh3d(self.ca.face.clone()),
-                    MeshMaterial3d(self.ca.back_mats[&kind].clone()),
+                    MeshMaterial3d(back),
                     Transform::from_xyz(0.0, -0.004, 0.0).with_rotation(Quat::from_rotation_z(std::f32::consts::PI)),
                     NotShadowCaster,
                 ));
@@ -297,6 +341,16 @@ impl Spawn3d<'_> {
                 ));
             })
             .id()
+    }
+
+    /// An army board lying flat, `size` world units, as a child.
+    pub fn board(&mut self, parent: &mut ChildSpawnerCommands, face: BoardFace, size: Vec2, mesh: Handle<Mesh>) {
+        let tex = self.tex.face_texture(self.images, FaceKey::Board(face));
+        let mat = self.tex.material(self.mats, &tex, false);
+        if let Some(mut m) = self.mats.get_mut(&mat) {
+            m.alpha_mode = AlphaMode::Mask(0.5);
+        }
+        parent.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_xyz(0.0, 0.03, 0.0).with_scale(Vec3::new(size.x, 1.0, size.y)), NotShadowCaster));
     }
 
     /// A face-down pile of `count` cards (thickness grows with the count).
@@ -347,7 +401,7 @@ fn start_render_jobs(
     let budget = 8usize.saturating_sub(jobs.iter().count());
     let take = budget.min(tex.pending.len());
     let batch: Vec<_> = tex.pending.drain(..take).collect();
-    let scale = tex.scale.unwrap_or(2.0);
+    let card_scale = tex.scale.unwrap_or(2.0);
     for (i, (key, image)) in batch.into_iter().enumerate() {
         let cam = commands
             .spawn((
@@ -357,10 +411,15 @@ fn start_render_jobs(
             ))
             .id();
         let mut ctx = Ctx { fonts: &fonts, icons: &icons, assets, art: &mut art, server: &server, root: &root_dir };
+        let (size, scale) = face_size(&key, card_scale);
         let root = commands
-            .spawn((Node { width: px(CARD_W * scale), height: px(CARD_H * scale), ..default() }, UiTargetCamera(cam), BackgroundColor(Color::NONE)))
-            .with_children(|r| {
-                spawn_card(r, &mut ctx, key.kind, &key.id, CardLook { scale, show_price: key.price, ..default() }, ());
+            .spawn((Node { width: px(size.x * scale), height: px(size.y * scale), ..default() }, UiTargetCamera(cam), BackgroundColor(Color::NONE)))
+            .with_children(|r| match &key {
+                FaceKey::Card(key) => {
+                    spawn_card(r, &mut ctx, key.kind, &key.id, CardLook { scale, show_price: key.price, ..default() }, ());
+                }
+                FaceKey::Board(face) => spawn_board(r, &mut ctx, face, scale),
+                FaceKey::Order(face) => spawn_order(r, &mut ctx, face, scale),
             })
             .id();
         let mut waits: Vec<UntypedHandle> = vec![fonts.regular.clone().untyped(), fonts.bold.clone().untyped()];
@@ -406,8 +465,8 @@ fn apply_captures(mut tex: ResMut<CardTextures>, mut images: ResMut<Assets<Image
             warn!("card texture: {e}");
         }
         for dim in [false, true] {
-            if let Some(material) = tex.mats.get(&(handle.id(), dim)) {
-                let _ = mats.get_mut(material);
+            if let Some(material) = tex.mats.get(&(handle.id(), dim)).and_then(|m| mats.get_mut(m)) {
+                material.into_inner();
             }
         }
     }

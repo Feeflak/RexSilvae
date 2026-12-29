@@ -52,20 +52,20 @@ pub fn generate_map(
             palace_of: Some(p),
         };
         let units = expand_unit_map(pack, &faction.starting_army.units);
-        let supply = if faction.starting_army.supply > 0 {
-            faction.starting_army.supply
-        } else {
-            faction.palace.supply.max(1) * 2
-        };
-        tile.armies.push(Army {
+        let mut army = Army {
             id: ids.army(),
             owner: Side::Player(p),
             index: 1,
             units,
-            supply_stock: supply,
+            supply_stock: 0,
             entry_order: ids.entry(),
             title: String::new(),
-        });
+        };
+        army.supply_stock = match faction.starting_army.supply {
+            0 => starting_supply(&army, pack),
+            set => set,
+        };
+        tile.armies.push(army);
         tiles.insert(coord.key(), tile);
     }
 
@@ -115,7 +115,7 @@ fn expand_nodes(pack: &AssetPack, tile_id: &str) -> Vec<String> {
 }
 
 /// Build a neutral army from either a neutral stack id or a single unit id,
-/// repeated `count` times. Its supply stock is sized from rules.toml.
+/// repeated `count` times. It follows the same supply rules as players' armies.
 pub fn neutral_army(pack: &AssetPack, id: &str, count: i32, ids: &mut Counters) -> Option<Army> {
     let units = expand_units(pack, id, count);
     if units.is_empty() {
@@ -137,20 +137,34 @@ pub fn neutral_army(pack: &AssetPack, id: &str, count: i32, ids: &mut Counters) 
         entry_order: ids.entry(),
         title,
     };
-    let cost = army_supply_cost(&army, pack);
-    army.supply_stock = (cost * pack.rules.neutrals.stock_rounds).max(pack.rules.neutrals.min_production * 2);
+    army.supply_stock = starting_supply(&army, pack);
     Some(army)
 }
 
-/// Supply consumed by one Attack/Defense: the negated sum of unit supply values.
+/// Supply values of the living units.
+fn supply_values<'a>(army: &'a Army, pack: &'a AssetPack) -> impl Iterator<Item = i32> + 'a {
+    army.units.iter().filter(|u| u.hp > 0).filter_map(|u| pack.unit(&u.config_id)).map(|c| c.stats.supply)
+}
+
+/// Supply the army gains every round: its units' positive values.
+pub fn army_supply_income(army: &Army, pack: &AssetPack) -> i32 {
+    supply_values(army, pack).filter(|s| *s > 0).sum()
+}
+
+/// Supply consumed by one Attack/Defense: its units' negative values.
 pub fn army_supply_cost(army: &Army, pack: &AssetPack) -> i32 {
-    let sum: i32 = army
-        .units
-        .iter()
-        .filter(|u| u.hp > 0)
-        .map(|u| pack.unit(&u.config_id).map(|c| c.stats.supply).unwrap_or(0))
-        .sum();
-    (-sum).max(0)
+    -supply_values(army, pack).filter(|s| *s < 0).sum::<i32>()
+}
+
+/// Stock of a newly formed army: enough for two attacks.
+pub fn starting_supply(army: &Army, pack: &AssetPack) -> i32 {
+    (army_supply_cost(army, pack) * 2).min(pack.rules.supply.max_stock)
+}
+
+/// Add to an army's stock, up to the maximum. Never takes supply away.
+pub fn add_supply(army: &mut Army, amount: i32, pack: &AssetPack) {
+    let cap = pack.rules.supply.max_stock.max(army.supply_stock);
+    army.supply_stock = (army.supply_stock + amount).min(cap);
 }
 
 /// Expand either a neutral stack id or a single unit id, `stacks` times.

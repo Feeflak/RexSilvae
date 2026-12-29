@@ -383,7 +383,7 @@ fn drop_stale_selection(mut play: ResMut<Play>, client: Res<Client>, mut ui: Res
     }
 }
 
-fn update_highlights(play: Res<Play>, client: Res<Client>, mut hl: ResMut<Highlights>) {
+fn update_highlights(play: Res<Play>, client: Res<Client>, battle: Res<crate::combat_ui::Draft>, mut hl: ResMut<Highlights>) {
     let mut next = Highlights::default();
     if let (Some(view), Some(assets), Some(sel)) = (&client.view, &client.assets, &play.sel) {
         next.selected_army = sel.action.army;
@@ -397,6 +397,7 @@ fn update_highlights(play: Res<Play>, client: Res<Client>, mut hl: ResMut<Highli
         // Outside targeting: show my armies' positions subtly? Keep the board calm.
         let _ = view.tiles.values().filter(|t| t.armies.iter().any(|a| a.owner == Side::Player(view.for_player))).count();
     }
+    next.tiles.extend(battle.retreat.iter().copied());
     if *hl != next {
         *hl = next;
     }

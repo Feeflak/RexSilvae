@@ -1,6 +1,6 @@
 [Required]
 title = "Grey Wolf"
-description = "Melee · 4 HP · supply +0 · 2× Rat Bite"
+description = "Melee · 4 HP · supply -1 · 2× Rat Bite"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#7b7d7d"
@@ -12,7 +12,7 @@ faction = "neutral"
 
 [Stats]
 hp = 4
-supply = 0
+supply = -1
 melee_dice = { rat_bite = 2 }
 ranged_dice = {  }
 

@@ -10,7 +10,6 @@ title = "The Undermarket"
 ap = 3
 food = 3
 metal = 2
-supply = 2
 
 [Start]
 food = 5

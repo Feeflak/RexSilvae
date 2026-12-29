@@ -9,7 +9,6 @@ ilustration = "./ilustration.png"
 title = "The Hall of the People"
 ap = 1
 food = 4
-supply = 2
 
 [Start]
 food = 6

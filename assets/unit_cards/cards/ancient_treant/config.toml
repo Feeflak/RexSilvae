@@ -1,6 +1,6 @@
 [Required]
 title = "Ancient Treant"
-description = "Melee · 12 HP · supply +0 · 2× Antler Charge"
+description = "Melee · 12 HP · supply -3 · 2× Antler Charge"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#145a32"
@@ -12,7 +12,7 @@ faction = "neutral"
 
 [Stats]
 hp = 12
-supply = 0
+supply = -3
 melee_dice = { antler_charge = 2 }
 ranged_dice = {  }
 

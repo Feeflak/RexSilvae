@@ -298,8 +298,8 @@ pub struct RulesConfig {
     pub market: MarketRules,
     #[serde(rename = "Coalition")]
     pub coalition: CoalitionRules,
-    #[serde(rename = "Neutrals")]
-    pub neutrals: NeutralRules,
+    #[serde(rename = "Supply")]
+    pub supply: SupplyRules,
 }
 
 impl Default for RulesConfig {
@@ -308,7 +308,7 @@ impl Default for RulesConfig {
             settings: RuleSettings::default(),
             market: MarketRules::default(),
             coalition: CoalitionRules::default(),
-            neutrals: NeutralRules::default(),
+            supply: SupplyRules::default(),
         }
     }
 }
@@ -371,16 +371,14 @@ impl Default for CoalitionRules {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct NeutralRules {
-    /// Neutral armies spawn with `stock_rounds` x their supply cost and regroup
-    /// by one round's worth.
-    pub stock_rounds: i32,
-    pub min_production: i32,
+pub struct SupplyRules {
+    /// Most supply an army can store (the "MAX 20" printed on the army board).
+    pub max_stock: i32,
 }
 
-impl Default for NeutralRules {
+impl Default for SupplyRules {
     fn default() -> Self {
-        Self { stock_rounds: 3, min_production: 2 }
+        Self { max_stock: 20 }
     }
 }
 
@@ -426,8 +424,6 @@ pub struct PalaceConfig {
     pub title: String,
     #[serde(flatten)]
     pub production: Resources,
-    #[serde(default = "one")]
-    pub supply: i32,
 }
 
 fn one() -> i32 {
@@ -582,8 +578,6 @@ impl Default for NodeRequired {
 pub struct NodeProduction {
     #[serde(flatten)]
     pub materials: Resources,
-    #[serde(default)]
-    pub supply: i32,
 }
 
 // ---------------------------------------------------------------------------
@@ -1049,8 +1043,6 @@ impl BuildingConfig {
 pub struct BuildingProduction {
     #[serde(flatten)]
     pub materials: Resources,
-    #[serde(default)]
-    pub supply: i32,
     #[serde(default)]
     pub draw: i32,
 }

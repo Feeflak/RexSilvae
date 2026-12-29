@@ -16,6 +16,7 @@ army = "coalition"
 # Only march on the Heartwood while a player holds it.
 only_when_contested = true
 
-[Neutrals]
-stock_rounds = 3
-min_production = 2
+[Supply]
+# Armies gain the positive supply of their units every round and pay the
+# negative supply to attack or defend.
+max_stock = 20

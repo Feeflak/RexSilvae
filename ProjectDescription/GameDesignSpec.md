@@ -85,11 +85,13 @@ At **end of combat** (after all combats of the board round resolve):
 5. Refill each owned army's supply (section 3.3); heal surviving units (section 5.4).
 
 ### 3.3 Supply (per army)
-- Every army has its own **supply stock** and a **supply cap = 2 × supply_production**, where `supply_production` is the sum of Supply values of the integrated tiles (and buildings) the army's owner holds **[DEFAULT]**. A minimum of 1 supply_production is granted by the Palace so an army always has some supply.
-- After combat at round end, each army on an integrated tile of its owner refills from its owner's supply production up to its cap **[DEFAULT]** (armies on non-owned tiles do not refill; this creates an incentive to integrate territory).
+- Every army has its own **supply stock**, at most `max_stock` (rules.toml, default 20). Tiles, buildings and palaces produce no supply.
+- Neutral armies follow the same rules: each includes supply units covering at least one attack.
+- At round end every army, wherever it stands, gains the sum of the **positive** `supply` values of its living units.
+- A new army starts with enough for two attacks.
 - Strategies spend supply from the army's stock at execution (removed permanently until refill): Defense = 1 × army supply cost, Attack = 1 ×, Ambush = 1.5 ×, Regroup = 0 + replenishment.
 - **If an army cannot pay the supply cost of its chosen strategy, it is forced to Regroup** for that combat round.
-- `supply_cost` of an army = sum of `supply` values of its living units (negative values increase cost; supply units contribute positive supply that offsets it).
+- `supply_cost` of an army = sum of the **negative** `supply` values of its living units.
 
 ---
 
@@ -359,7 +361,7 @@ At the beginning of **each combat round**, both sides of the 1v1 secretly select
 | **Defense** | 1 × army supply cost | Takes no offensive action; **retaliates once** when attacked this combat round. |
 | **Attack** | 1 × army supply cost | Strikes the enemy (melee dice then ranged dice); defender retaliates if it chose Defense/Attack and Ambush did not cancel it. |
 | **Ambush** | 1.5 × army supply cost | Strikes **before Attack damage** in the combat round; if the defender chose Defense, its retaliation is cancelled. |
-| **Regroup** | 0 | Adds supply equal to the owner's supply production, up to cap `2 × production`; **cannot attack or retaliate**; enemy melee may hit your ranged units this combat round. |
+| **Regroup** | 0 | Gains the army's supply income once more, up to `max_stock` (neutrals recover at least one attack); **cannot attack or retaliate**; enemy melee may hit your ranged units this combat round. |
 | **Retreat** | 0 | Declared during strategy selection; army leaves to an adjacent friendly/neutral tile before strikes, forfeiting control. |
 
 **Insufficient supply:** if an army cannot pay its chosen strategy's cost, it is **forced to Regroup** for that combat round (telegraphed to the opponent because no supplies were spent).
@@ -415,7 +417,7 @@ All views except Combat are reachable from **Overview**, the central hub:
 - **Map:** full hex board; select tiles to reveal/integrate/build, select own armies and movement targets.
 - **Army view:** plates with armies and their unit cards; one column per player, other players and neutrals on subsequent rows; all armies public.
 - **Market:** three sections (Action, Unit, Building) with their current hands and costs.
-- **Combat (automatic only):** never reachable from Overview; entered automatically when combat starts. Cards and Materials UI are **hidden**. On the **right**, a queue of army plates (same plates as Army view) displaying units, current HP and the army's total supply; next to each army in the queue, its **strategy card** with written strategy and queue index. On the **left**, the dice-throwing area with rolled dice and hit assignment; includes a shortcut to the **Dice Codex**.
+- **Combat (automatic only):** never reachable from Overview; entered automatically when combat starts. The action hand is **hidden**. The fighting armies' **army boards** lie in a column in the order they act (gauntlet armies still waiting below). The hand holds the five order cards; a player places one to the right of each army board they command (face down to others until revealed), then clicks an enemy board (Attack/Ambush) or a tile on the map (Retreat). Damage is assigned by clicking unit cards. A strip at the top shows the prompt and the dice rolled. When the battle ends, a summary of each army's losses stays up until hidden.
 - **Dice Codex:** full catalog of dice with colors, faces, average hits and units using them.
 - **Event modal:** 2+ clearly labeled options with costs and rewards.
 
@@ -499,8 +501,8 @@ Base structure mirrors `ProjectDescription/example_assets_structure/`; node type
 | Building | Cost | Production / Effect | Upkeep |
 |---|---|---|---|
 | Palace (per faction) | starting | faction base AP/Food/Metal | — |
-| Salt Mine (Raccoons) | 3 Food, 3 Wood | +2 Salt, +1 Supply | 1 Food |
-| Granary | 4 Wood, 2 Metal | +3 Food, +1 Supply, +1 card draw / 2 rounds | 1 Food |
+| Salt Mine (Raccoons) | 3 Food, 3 Wood | +2 Salt | 1 Food |
+| Granary | 4 Wood, 2 Metal | +3 Food, +1 card draw / 2 rounds | 1 Food |
 | Foundry | 5 Wood, 4 Metal | +1 Metal, adjacent Metal nodes +1; enables Steel conversion | 1 Wood, 1 Metal |
 
 ### Action cards
@@ -545,6 +547,6 @@ These values were not in the description and are proposed defaults; all are runt
 5. Cat Republic military penalty = **2 Propaganda Pamphlet cards** per military action.
 6. Zombie Fungus combat Food bonus = **+3 Food per combat participated in**.
 7. Coalition scaling = base stack + 1 Medium per round + 1 Heavy every 2 rounds.
-8. Army supply refill = only armies standing on integrated tiles owned by their player; cap = `2 × owner supply production`; minimum Palace production = 1.
+8. Army supply refill = every army, from its own units; cap = `max_stock`.
 9. Supply cost of Defense is paid once (on activation or on retaliation, whichever comes first); retaliation is triggered at most once per combat round.
 10. Exact faction starting deck lists and the full card/units/buildings asset set are still to be authored when implementation begins.

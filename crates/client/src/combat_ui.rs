@@ -1,22 +1,29 @@
-//! Combat view (spec 11.1): queue of army plates with strategy cards on the
-//! right, dice tray on the left, orders / hit assignment at the bottom.
+//! The battle, played on the table (spec 11.1): the fighting armies' boards in
+//! a column in the order they act, each with its order card to the right.
+//! Orders are cards placed from your hand; damage is assigned by clicking the
+//! unit cards. Only the prompt and the dice are flat UI.
+
+use std::collections::HashSet;
 
 use bevy::prelude::*;
-use rexsilvae_shared::combat::{CombatView, DuelStep, HitAssignment, PendingStrike, UnitHit};
-use rexsilvae_shared::map_gen::army_supply_cost;
+use rexsilvae_shared::assets::AssetPack;
+use rexsilvae_shared::combat::{CombatView, DuelStep, HitAssignment, PendingStrike, UnitHit, auto_assign, forced_assignment};
+use rexsilvae_shared::map_gen::{army_supply_cost, army_supply_income};
 use rexsilvae_shared::protocol::ClientMessage;
 use rexsilvae_shared::state::GameView;
 use rexsilvae_shared::targeting;
-use rexsilvae_shared::types::{Army, Side, Strategy, UnitClass};
+use rexsilvae_shared::types::{Army, HexCoord, Side, Strategy, UnitClass};
 
-use crate::camera::CamRig;
-use crate::cards::{PlateOpts, army_plate, army_title, die_face};
+use crate::camera::{CamRig, MainCamera, station_pos};
+use crate::card3d::{Card3d, CardAssets, CardTextures, GlowState, Spawn3d, W};
+use crate::cards::{OrderFace, army_title, die_face, side_color};
 use crate::hud::BlocksCamera;
 use crate::net::Net;
+use crate::stations::{Hits, Labels, PlateLook, StationLabel, army_board, label, plate};
 use crate::theme::*;
 use crate::{Client, Screen, Toast, UiAction, View};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StratKind {
     Defense,
     Attack,
@@ -26,9 +33,13 @@ pub enum StratKind {
 }
 
 #[derive(Resource, Default)]
-struct Draft {
-    /// Army waiting for a target / destination choice.
+pub struct Draft {
+    /// Which of my armies is getting orders.
+    selected: Option<u64>,
+    /// Order waiting for a target army or a destination tile.
     picking: Option<(u64, StratKind)>,
+    /// Tiles the retreating army may go to (flashed on the map).
+    pub retreat: HashSet<HexCoord>,
     /// Damage clicks in order: (melee?, unit index).
     hits: Vec<(bool, usize)>,
     /// Identity of the strike the hits belong to.
@@ -36,13 +47,23 @@ struct Draft {
     version: u64,
 }
 
+/// The losses of the last battle, on screen until hidden.
+#[derive(Resource, Default)]
+struct Report {
+    fighting: bool,
+    open: bool,
+}
+
 pub struct CombatUiPlugin;
 
 impl Plugin for CombatUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Draft>()
-            .add_systems(Update, (combat_actions, build_combat, roll_dice).chain().run_if(in_state(Screen::Game)))
-            .add_systems(OnExit(Screen::Game), |mut c: Commands, q: Query<Entity, With<CombatRoot>>| {
+            .init_resource::<Report>()
+            .add_systems(Update, (update_report, build_report).chain().run_if(in_state(Screen::Game)))
+            .add_systems(Update, (combat_actions, sync_draft, build_battle, build_prompt, roll_dice).chain().run_if(in_state(Screen::Game)))
+            .add_systems(OnExit(Screen::Game), |mut c: Commands, q: Query<Entity, Or<(With<BattleRoot>, With<PromptRoot>, With<ReportRoot>)>>, mut report: ResMut<Report>| {
+                *report = default();
                 for e in &q {
                     c.entity(e).despawn();
                 }
@@ -50,14 +71,26 @@ impl Plugin for CombatUiPlugin {
     }
 }
 
+/// The 3D boards and order cards.
 #[derive(Component)]
-struct CombatRoot;
+struct BattleRoot;
+
+#[derive(Component)]
+struct PromptRoot;
+
+#[derive(Component)]
+struct ReportRoot;
 
 #[derive(Component)]
 struct RollingDie {
     left: f32,
     stars: i32,
     seed: u32,
+}
+
+/// The army whose orders I am choosing: the clicked one, else the first waiting.
+fn selected(c: &CombatView, draft: &Draft) -> Option<u64> {
+    draft.selected.filter(|a| c.awaiting_me.contains(a)).or_else(|| c.awaiting_me.first().copied())
 }
 
 fn strike_key(p: &PendingStrike) -> String {
@@ -111,6 +144,13 @@ fn to_assignment(hits: &[(bool, usize)]) -> HitAssignment {
     a
 }
 
+/// The automatic assignment, one entry per point of damage.
+fn auto_hits(target: &Army, p: &PendingStrike, assets: &AssetPack) -> Vec<(bool, usize)> {
+    let auto = auto_assign(target, p, assets);
+    let points = |melee: bool, list: Vec<UnitHit>| list.into_iter().flat_map(move |h| std::iter::repeat_n((melee, h.unit_index), h.damage as usize));
+    points(true, auto.melee).chain(points(false, auto.ranged)).collect()
+}
+
 fn send_strategy(net: &Net, army: u64, s: Strategy) {
     net.send(ClientMessage::SubmitStrategy { army_id: army, strategy: s });
 }
@@ -120,58 +160,72 @@ fn enemies(view: &GameView, c: &CombatView, army: u64) -> Vec<u64> {
     c.orders.iter().filter(|o| o.side != side).map(|o| o.army).filter(|id| find_army(view, *id).is_some()).collect()
 }
 
-fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net: Res<Net>, mut draft: ResMut<Draft>, mut toasts: MessageWriter<Toast>) {
+#[allow(clippy::too_many_arguments)]
+fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net: Res<Net>, mut rig: ResMut<CamRig>, mut draft: ResMut<Draft>, mut toasts: MessageWriter<Toast>) {
     let (Some(view), Some(assets)) = (&client.view, &client.assets) else { return };
-    let Some(c) = &view.combat else { return };
+    let Some(c) = &view.combat else {
+        actions.clear();
+        return;
+    };
     for a in actions.read() {
         match a {
             UiAction::StrategyPick { army, kind } => {
-                let s = match kind {
-                    StratKind::Defense => Some(Strategy::Defense),
-                    StratKind::Regroup => Some(Strategy::Regroup),
-                    StratKind::Attack | StratKind::Ambush => {
-                        let es = enemies(view, c, *army);
-                        if es.len() == 1 {
-                            Some(if *kind == StratKind::Attack { Strategy::Attack { target: es[0] } } else { Strategy::Ambush { target: es[0] } })
+                draft.picking = None;
+                let strike = |target| if *kind == StratKind::Attack { Strategy::Attack { target } } else { Strategy::Ambush { target } };
+                match kind {
+                    StratKind::Defense => send_strategy(&net, *army, Strategy::Defense),
+                    StratKind::Regroup => send_strategy(&net, *army, Strategy::Regroup),
+                    StratKind::Attack | StratKind::Ambush => match enemies(view, c, *army)[..] {
+                        [only] => send_strategy(&net, *army, strike(only)),
+                        _ => draft.picking = Some((*army, *kind)),
+                    },
+                    StratKind::Retreat => {
+                        let Some(side) = c.orders.iter().find(|o| o.army == *army).map(|o| o.side) else { continue };
+                        if targeting::retreat_targets(&view.tiles, side, c.tile).is_empty() {
+                            toasts.write(Toast::invalid("there is no safe tile next to this battle"));
                         } else {
                             draft.picking = Some((*army, *kind));
-                            None
                         }
                     }
-                    StratKind::Retreat => {
-                        draft.picking = Some((*army, *kind));
-                        None
-                    }
-                };
-                if let Some(s) = s {
-                    send_strategy(&net, *army, s);
-                    draft.picking = None;
                 }
                 draft.version += 1;
             }
-            UiAction::StrategyTarget { army, target } => {
-                let kind = draft.picking.map(|p| p.1).unwrap_or(StratKind::Attack);
-                let s = if kind == StratKind::Ambush { Strategy::Ambush { target: *target } } else { Strategy::Attack { target: *target } };
-                send_strategy(&net, *army, s);
-                draft.picking = None;
+            // Clicking a board: a target while picking one, else a selection.
+            UiAction::Army(id) => {
+                match draft.picking {
+                    Some((src, kind @ (StratKind::Attack | StratKind::Ambush))) if enemies(view, c, src).contains(id) => {
+                        let s = if kind == StratKind::Attack { Strategy::Attack { target: *id } } else { Strategy::Ambush { target: *id } };
+                        send_strategy(&net, src, s);
+                        draft.picking = None;
+                    }
+                    _ if c.awaiting_me.contains(id) => {
+                        draft.selected = Some(*id);
+                        draft.picking = None;
+                    }
+                    _ => continue,
+                }
                 draft.version += 1;
             }
-            UiAction::RetreatTo { army, to } => {
-                send_strategy(&net, *army, Strategy::Retreat { to: *to });
-                draft.picking = None;
-                draft.version += 1;
+            UiAction::Tile(to) => {
+                if let Some((army, StratKind::Retreat)) = draft.picking {
+                    if draft.retreat.contains(to) {
+                        send_strategy(&net, army, Strategy::Retreat { to: *to });
+                        draft.picking = None;
+                        draft.version += 1;
+                    }
+                }
             }
             UiAction::HitUnit(i) => {
-                let Some(p) = &c.pending else { continue };
+                let Some(p) = c.pending.as_ref().filter(|_| c.i_assign) else { continue };
                 let (need_m, got_m, _, _, legal, done) = hit_state(view, assets, p, &draft.hits);
                 if done {
-                    toasts.write(Toast::info("All damage assigned — press Confirm"));
+                    toasts.write(Toast::info("All damage is assigned: press Confirm"));
                 } else if !legal.contains(i) {
                     toasts.write(Toast::invalid("melee hits cannot reach ranged units while a melee unit stands"));
                 } else {
                     draft.hits.push((got_m < need_m, *i));
+                    draft.version += 1;
                 }
-                draft.version += 1;
             }
             UiAction::HitUndo => {
                 draft.hits.pop();
@@ -179,8 +233,7 @@ fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net
             }
             UiAction::HitAuto => {
                 if let (Some(p), Some(t)) = (&c.pending, c.pending.as_ref().and_then(|p| find_army(view, p.target))) {
-                    let auto = rexsilvae_shared::combat::auto_assign(t, p, assets);
-                    draft.hits = auto.melee.iter().flat_map(|h| std::iter::repeat_n((true, h.unit_index), h.damage as usize)).chain(auto.ranged.iter().flat_map(|h| std::iter::repeat_n((false, h.unit_index), h.damage as usize))).collect();
+                    draft.hits = auto_hits(t, p, assets);
                     draft.version += 1;
                 }
             }
@@ -196,29 +249,280 @@ fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net
             _ => {}
         }
     }
+    // The camera goes to the map while a retreat destination is being picked.
+    let on_map = matches!(draft.picking, Some((_, StratKind::Retreat)));
+    if rig.battle_map != on_map {
+        rig.battle_map = on_map;
+        if rig.view == View::Combat {
+            rig.restart();
+        }
+    }
 }
 
+/// Drop choices the game state has moved past.
+fn sync_draft(client: Res<Client>, mut draft: ResMut<Draft>, mut rig: ResMut<CamRig>) {
+    let combat = client.view.as_ref().and_then(|v| v.combat.as_ref());
+    // A new strike resets the hit draft.
+    if let (Some(c), Some(p)) = (combat, combat.and_then(|c| c.pending.as_ref())) {
+        let k = format!("{}:{}:{}", c.round, c.history.len(), strike_key(p));
+        if draft.strike_key != k {
+            draft.strike_key = k;
+            draft.hits.clear();
+            if let (Some(view), Some(assets)) = (&client.view, &client.assets) {
+                if let Some(t) = find_army(view, p.target).filter(|t| c.i_assign && forced_assignment(t, p)) {
+                    draft.hits = auto_hits(t, p, assets);
+                }
+            }
+            draft.version += 1;
+        }
+    }
+    let waiting = |army| combat.is_some_and(|c| c.awaiting_me.contains(&army));
+    if draft.picking.is_some_and(|(army, _)| !waiting(army)) {
+        draft.picking = None;
+        rig.battle_map = false;
+        draft.version += 1;
+    }
+    let tiles = match (&client.view, combat, draft.picking) {
+        (Some(view), Some(c), Some((army, StratKind::Retreat))) => c
+            .orders
+            .iter()
+            .find(|o| o.army == army)
+            .map(|o| targeting::retreat_targets(&view.tiles, o.side, c.tile).into_iter().collect())
+            .unwrap_or_default(),
+        _ => HashSet::new(),
+    };
+    if draft.retreat != tiles {
+        draft.retreat = tiles;
+    }
+}
+
+/// Armies in the order they appear: the current duel as it acts, then those
+/// still waiting their turn in the gauntlet.
+fn column(view: &GameView, c: &CombatView) -> (Vec<u64>, Vec<u64>) {
+    let duel: Vec<u64> = if c.queue.is_empty() { c.orders.iter().map(|o| o.army).collect() } else { c.queue.clone() };
+    let duel = duel.into_iter().filter(|id| find_army(view, *id).is_some()).collect();
+    let waiting = view
+        .tiles
+        .get(&c.tile.key())
+        .map(|t| c.remaining.iter().flat_map(|side| t.armies.iter().filter(|a| a.owner == *side).map(|a| a.id)).collect())
+        .unwrap_or_default();
+    (duel, waiting)
+}
+
+fn order_face(view: &GameView, assets: &AssetPack, army: &Army, strategy: Strategy, forced: bool) -> OrderFace {
+    let kind = match strategy {
+        Strategy::Attack { .. } => StratKind::Attack,
+        Strategy::Ambush { .. } => StratKind::Ambush,
+        Strategy::Defense => StratKind::Defense,
+        Strategy::Regroup => StratKind::Regroup,
+        Strategy::Retreat { .. } => StratKind::Retreat,
+    };
+    let cost = strategy.supply_cost(army_supply_cost(army, assets));
+    let target = strategy.target().and_then(|t| find_army(view, t)).map(|t| {
+        let [r, g, b, _] = side_color(view, t.owner, t).to_srgba().to_u8_array();
+        ([r, g, b], t.index as u32)
+    });
+    OrderFace {
+        kind,
+        cost: matches!(kind, StratKind::Attack | StratKind::Ambush | StratKind::Defense).then_some(cost),
+        gain: if kind == StratKind::Regroup { army_supply_income(army, assets) } else { 0 },
+        target,
+        note: if forced { "Not enough supply: forced to regroup." } else { "" },
+    }
+}
+
+/// Board pitch in the column, and the gap before the waiting armies.
+const PITCH: f32 = 3.45;
+const WAITING_GAP: f32 = 0.7;
+/// Order cards are bigger than the unit cards so they read from afar.
+const ORDER_SCALE: f32 = 1.65;
+
 #[allow(clippy::too_many_arguments)]
-fn build_combat(
+fn build_battle(
+    mut commands: Commands,
+    client: Res<Client>,
+    mut rig: ResMut<CamRig>,
+    draft: Res<Draft>,
+    fonts: Res<Fonts>,
+    mut tex: ResMut<CardTextures>,
+    mut images: ResMut<Assets<Image>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    ca: Option<Res<CardAssets>>,
+    cam: Query<Entity, With<MainCamera>>,
+    roots: Query<Entity, With<BattleRoot>>,
+    labels: Query<(Entity, &StationLabel)>,
+    mut built: Local<(u64, u64, bool)>,
+    // Order cards already on the table, so only new ones fly in.
+    mut placed: Local<HashSet<(u64, u32)>>,
+) {
+    let showing = rig.view == View::Combat;
+    let key = (client.version, draft.version, showing);
+    let (Some(ca), Ok(cam)) = (ca, cam.single()) else { return };
+    if *built == key {
+        return;
+    }
+    *built = key;
+    for e in &roots {
+        commands.entity(e).despawn();
+    }
+    for (e, l) in &labels {
+        if l.0 == View::Combat {
+            commands.entity(e).despawn();
+        }
+    }
+    let (Some(view), Some(assets)) = (&client.view, &client.assets) else { return };
+    let Some(c) = view.combat.as_ref().filter(|_| showing) else { return };
+
+    let (duel, waiting) = column(view, c);
+    let rows = duel.len() + waiting.len();
+    let depth = rows as f32 * PITCH + if waiting.is_empty() { 0.0 } else { WAITING_GAP };
+    if (rig.battle_depth - depth).abs() > 0.1 {
+        rig.battle_depth = depth;
+        if !rig.battle_map {
+            rig.restart();
+        }
+    }
+    let order_w = W * ORDER_SCALE;
+    // Centre the board together with the order card beside it.
+    let board_x = -(0.3 + order_w) / 2.0;
+    let order_x = board_x + army_board::SIZE.x / 2.0 + 0.3 + order_w / 2.0;
+    let origin = station_pos(View::Combat);
+
+    let mine = selected(c, &draft);
+    let targets = match draft.picking {
+        Some((src, StratKind::Attack | StratKind::Ambush)) => enemies(view, c, src),
+        _ => vec![],
+    };
+    let strike = c.pending.as_ref().filter(|_| c.i_assign).map(|p| (p.target, hit_state(view, assets, p, &draft.hits).4));
+    let mut damage: Vec<(usize, i32)> = Vec::new();
+    for (_, i) in &draft.hits {
+        match damage.iter_mut().find(|(k, _)| k == i) {
+            Some((_, d)) => *d += 1,
+            None => damage.push((*i, 1)),
+        }
+    }
+
+    let quad = meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5)));
+    let mut sp = Spawn3d { tex: &mut tex, images: &mut images, mats: &mut mats, meshes: &mut meshes, ca: &ca };
+    let mut texts: Labels = Vec::new();
+    commands.spawn((BattleRoot, Transform::from_translation(origin), Visibility::default())).with_children(|root| {
+        for (row, id) in duel.iter().chain(&waiting).enumerate() {
+            let Some(army) = find_army(view, *id) else { continue };
+            let gap = if row >= duel.len() { WAITING_GAP } else { 0.0 };
+            let z = -depth / 2.0 + PITCH / 2.0 + row as f32 * PITCH + gap;
+            let order = c.orders.iter().find(|o| o.army == *id);
+
+            let choosing = c.step == DuelStep::Strategies && mine == Some(*id);
+            let target = targets.contains(id);
+            let border = if target {
+                Some(sp.ca.glow_mat.clone())
+            } else if choosing || c.pending.as_ref().is_some_and(|p| p.target == *id) {
+                Some(sp.ca.select_mat.clone())
+            } else {
+                None
+            };
+            let hits = strike.as_ref().filter(|s| s.0 == *id).map(|s| Hits { legal: &s.1, damage: &damage });
+            let click = target || (hits.is_none() && c.awaiting_me.contains(id));
+            plate(root, &mut sp, assets, view, army, Vec3::new(board_x, 0.0, z), &quad, PlateLook { border, click, hits }, &mut texts);
+
+            // The order card to the right of the board. Waiting armies have none.
+            let Some(order) = order else { continue };
+            let at = Vec3::new(order_x, 0.05, z);
+            let active = c.step != DuelStep::Strategies && c.cursor > 0 && c.queue.get(c.cursor - 1) == Some(id);
+            let mut card = Card3d {
+                rest: Transform::from_translation(at).with_scale(Vec3::splat(ORDER_SCALE)),
+                hover_offset: Vec3::Y * 0.3,
+                hover_scale: 1.15,
+                glow: if active { GlowState::Selected } else { GlowState::None },
+                delay: 0.0,
+                spawn_from: None,
+            };
+            if !order.chosen {
+                // Empty slot, flashing when it is waiting for your card.
+                let slot = Transform::from_translation(at).with_scale(Vec3::splat(ORDER_SCALE));
+                root.spawn((Mesh3d(sp.ca.face.clone()), MeshMaterial3d(sp.ca.slot_mat.clone()), slot, Pickable::IGNORE));
+                if choosing {
+                    root.spawn((Mesh3d(sp.ca.glow.clone()), MeshMaterial3d(sp.ca.glow_mat.clone()), slot, Pickable::IGNORE));
+                }
+                continue;
+            }
+            if placed.insert((*id, c.round)) {
+                card.spawn_from = Some(at + Vec3::new(0.0, 3.0, 5.0));
+                card.rest.translation = at;
+            }
+            let face = order.strategy.map(|s| order_face(view, assets, army, s, order.forced_regroup));
+            sp.order(root, face, card, order.acted && !active, ());
+        }
+    });
+    for (pos, text, color, size) in texts {
+        label(&mut commands, &fonts, View::Combat, origin + pos, text, color, size);
+    }
+
+    // Your hand: the order cards for the selected army.
+    let Some(army) = mine.filter(|_| c.step == DuelStep::Strategies && !rig.battle_map).and_then(|id| find_army(view, id)) else { return };
+    let hand = &assets.ui.hand;
+    let kinds = [StratKind::Attack, StratKind::Ambush, StratKind::Defense, StratKind::Regroup, StratKind::Retreat];
+    let can_retreat = !targeting::retreat_targets(&view.tiles, army.owner, c.tile).is_empty();
+    // A little smaller than the action hand, to leave the boards room.
+    let scale = hand.card_scale * 0.82;
+    let step = scale * 1.12;
+    let hand_root = commands
+        .spawn((BattleRoot, Transform::IDENTITY, Visibility::default()))
+        .with_children(|root| {
+            for (i, kind) in kinds.into_iter().enumerate() {
+                let strategy = match kind {
+                    StratKind::Attack => Strategy::Attack { target: 0 },
+                    StratKind::Ambush => Strategy::Ambush { target: 0 },
+                    StratKind::Defense => Strategy::Defense,
+                    StratKind::Regroup => Strategy::Regroup,
+                    StratKind::Retreat => Strategy::Retreat { to: c.tile },
+                };
+                let short = strategy.supply_cost(army_supply_cost(army, assets)) > army.supply_stock;
+                let mut face = order_face(view, assets, army, strategy, false);
+                if short {
+                    face.note = "Not enough supply: you would regroup.";
+                } else if kind == StratKind::Retreat && !can_retreat {
+                    face.note = "No safe tile next to this battle.";
+                }
+                let chosen = draft.picking == Some((army.id, kind));
+                let x = (i as f32 - 2.0) * step;
+                let mut rest = Transform::from_xyz(x, hand.height + 0.3, -3.2)
+                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                    .with_scale(Vec3::splat(scale));
+                if chosen {
+                    rest.translation.y += 0.18;
+                }
+                let card = Card3d {
+                    rest,
+                    hover_offset: Vec3::new(0.0, hand.hover_lift * 0.5, 0.3),
+                    // A multiple of the resting size.
+                    hover_scale: hand.hover_scale,
+                    glow: if chosen { GlowState::Selected } else { GlowState::None },
+                    delay: 0.0,
+                    spawn_from: None,
+                };
+                let dim = short || (kind == StratKind::Retreat && !can_retreat);
+                sp.order(root, Some(face), card, dim, (UiAction::StrategyPick { army: army.id, kind }, BlocksCamera));
+            }
+        })
+        .id();
+    commands.entity(cam).add_child(hand_root);
+}
+
+/// The strip under the top bar: what to do now, and the dice just rolled.
+#[allow(clippy::too_many_arguments)]
+fn build_prompt(
     mut commands: Commands,
     client: Res<Client>,
     rig: Res<CamRig>,
-    mut draft: ResMut<Draft>,
+    draft: Res<Draft>,
     fonts: Res<Fonts>,
-    roots: Query<Entity, With<CombatRoot>>,
+    roots: Query<Entity, With<PromptRoot>>,
     mut built: Local<(u64, u64, bool)>,
     mut last_history: Local<usize>,
 ) {
     let showing = rig.view == View::Combat;
-    // A new strike resets the hit draft.
-    if let Some(p) = client.view.as_ref().and_then(|v| v.combat.as_ref()).and_then(|c| c.pending.as_ref()) {
-        let k = strike_key(p);
-        if draft.strike_key != k {
-            draft.strike_key = k;
-            draft.hits.clear();
-            draft.version += 1;
-        }
-    }
     let key = (client.version, draft.version, showing);
     if *built == key {
         return;
@@ -228,251 +532,148 @@ fn build_combat(
         commands.entity(e).despawn();
     }
     let (Some(view), Some(assets)) = (&client.view, &client.assets) else { return };
-    let Some(c) = &view.combat else { return };
-    if !showing {
-        return;
-    }
-    let history_len = c.history.len();
-    let fresh_roll = history_len != *last_history;
-    *last_history = history_len;
+    let Some(c) = view.combat.as_ref().filter(|_| showing) else { return };
+    let fresh_roll = c.history.len() != *last_history;
+    *last_history = c.history.len();
     let me = view.for_player;
-    let side_name = |s: Side| match s {
-        Side::Player(p) => view.players[p].name.clone(),
-        Side::Neutral => "Neutral forces".into(),
+    let player = |p: usize| view.players.get(p).map(|x| x.name.as_str()).unwrap_or("?");
+
+    let strike = c.pending.as_ref().filter(|_| c.i_assign).map(|p| (p, hit_state(view, assets, p, &draft.hits)));
+    let prompt = if let Some((p, (need_m, got_m, need_r, got_r, ..))) = &strike {
+        let verb = if p.retaliation { "Retaliation" } else { "Strike" };
+        format!("{verb}! Click units to assign damage: melee {got_m}/{need_m}, ranged {got_r}/{need_r}")
+    } else if let Some(army) = selected(c, &draft).and_then(|id| find_army(view, id)) {
+        match draft.picking {
+            Some((_, StratKind::Retreat)) => "Click a flashing tile to retreat to".into(),
+            Some(_) => "Click the army board to target".into(),
+            None => format!("Place an order card for {}", army_title(view, army)),
+        }
+    } else if let Some(p) = &c.pending {
+        format!("Waiting for {} to assign {} damage", player(p.by_player), p.melee + p.ranged)
+    } else {
+        let waiting: std::collections::BTreeSet<&str> = c
+            .orders
+            .iter()
+            .filter(|o| !o.chosen)
+            .filter_map(|o| match o.side {
+                Side::Player(p) => Some(player(p)),
+                Side::Neutral => c.neutral_controller.map(player),
+            })
+            .collect();
+        format!("Waiting for orders from {}", waiting.into_iter().collect::<Vec<_>>().join(", "))
     };
+    let neutrals = if c.neutral_controller == Some(me) { " · you command the neutrals" } else { "" };
 
     commands
-        .spawn((CombatRoot, Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, Pickable::IGNORE, GlobalZIndex(8)))
+        .spawn((PromptRoot, Node { position_type: PositionType::Absolute, top: px(56), width: percent(100), justify_content: JustifyContent::Center, ..default() }, Pickable::IGNORE, GlobalZIndex(8)))
         .with_children(|root| {
-            // Header.
-            root.spawn((
-                Node { position_type: PositionType::Absolute, top: px(58), left: percent(50), width: px(820), margin: UiRect::left(px(-410)), justify_content: JustifyContent::Center, flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::all(px(8)), border_radius: BorderRadius::all(px(12)), ..default() },
-                BackgroundColor(Color::srgba(0.25, 0.05, 0.04, 0.85)),
-                Pickable::IGNORE,
-            ))
-            .with_children(|h| {
-                let tname = view.tiles.get(&c.tile.key()).and_then(|t| assets.tiles.get(&t.config_id)).map(|t| t.required.title.as_str()).unwrap_or("?");
-                h.spawn(serif(&fonts, format!("Battle at {tname} {}", c.tile), 24.0, GOLD));
-                h.spawn(bold(&fonts, format!("Combat round {}/{} · {} (defending) vs {}", c.round, c.max_rounds, side_name(c.champion), side_name(c.challenger)), 15.0, INK));
-                if !c.remaining.is_empty() {
-                    h.spawn(txt(&fonts, format!("Next in the gauntlet: {}", c.remaining.iter().map(|s| side_name(*s)).collect::<Vec<_>>().join(", ")), 13.0, MUTED));
-                }
-                if let Some(nc) = c.neutral_controller {
-                    let who = if nc == me { "You command the neutral forces in this battle!".to_string() } else { format!("{} commands the neutral forces", view.players[nc].name) };
-                    h.spawn(bold(&fonts, who, 14.0, if nc == me { FLASH } else { MUTED }));
-                }
-                if !c.upcoming.is_empty() {
-                    h.spawn(txt(&fonts, format!("{} more battle(s) after this one", c.upcoming.len()), 12.0, MUTED));
-                }
-            });
-
-            // Right: the queue with strategy cards.
             root.spawn((
                 BlocksCamera,
-                Node { position_type: PositionType::Absolute, top: px(170), right: px(12), bottom: px(12), width: px(470), flex_direction: FlexDirection::Column, row_gap: px(8), overflow: Overflow::scroll_y(), ..default() },
+                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(6), padding: UiRect::axes(px(18), px(8)), border_radius: BorderRadius::all(px(12)), max_width: percent(90), ..default() },
+                BackgroundColor(Color::srgba(0.16, 0.05, 0.04, 0.9)),
             ))
-            .with_children(|q| {
-                q.spawn(bold(&fonts, "Battle queue", 16.0, GOLD));
-                let order: Vec<u64> = if c.queue.is_empty() { c.orders.iter().map(|o| o.army).collect() } else { c.queue.clone() };
-                let picking_targets = draft.picking.filter(|p| matches!(p.1, StratKind::Attack | StratKind::Ambush)).map(|p| p.0);
-                for (k, id) in order.iter().enumerate() {
-                    let Some(o) = c.orders.iter().find(|o| o.army == *id) else { continue };
-                    let Some(army) = find_army(view, *id) else { continue };
-                    let active = c.step != DuelStep::Strategies && c.cursor == k + 1;
-                    let pending = c.pending.as_ref();
-                    q.spawn(Node { column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|row| {
-                        // Strategy card: index + strategy.
-                        let (label, color) = match (o.strategy, o.chosen) {
-                            (Some(s), _) => {
-                                let target_idx = s.target().and_then(|t| order.iter().position(|x| *x == t)).map(|i| format!(" → #{}", i + 1)).unwrap_or_default();
-                                let forced = if o.forced_regroup { " (forced)" } else { "" };
-                                (format!("{}{target_idx}{forced}", s.name()), match s {
-                                    Strategy::Attack { .. } => Color::srgb(0.75, 0.25, 0.2),
-                                    Strategy::Ambush { .. } => Color::srgb(0.45, 0.2, 0.55),
-                                    Strategy::Defense => Color::srgb(0.2, 0.4, 0.7),
-                                    Strategy::Regroup => Color::srgb(0.35, 0.55, 0.3),
-                                    Strategy::Retreat { .. } => Color::srgb(0.45, 0.45, 0.45),
-                                })
+            .with_children(|b| {
+                b.spawn(txt(&fonts, format!("Battle at {} · round {}/{}{neutrals}", c.tile, c.round, c.max_rounds), 13.0, MUTED));
+                b.spawn(bold(&fonts, prompt, 17.0, GOLD));
+                if let Some(s) = c.history.last() {
+                    b.spawn(Node { align_items: AlignItems::Center, column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, ..default() }).with_children(|tray| {
+                        tray.spawn(txt(&fonts, format!("{} hits {}: {} melee, {} ranged", s.attacker_label, s.target_label, s.melee, s.ranged), 13.0, INK));
+                        for (n, die) in s.dice.iter().enumerate() {
+                            let color = assets.dice.get(&die.dice_id).map(|x| hex_color(&x.required.color)).unwrap_or(MUTED);
+                            let id = tray.spawn(Node::default()).id();
+                            tray.commands().entity(id).with_children(|w| die_face(w, &fonts, color, die.stars, 32.0));
+                            if fresh_roll {
+                                tray.commands().entity(id).insert(RollingDie { left: 0.5 + n as f32 * 0.06, stars: die.stars, seed: n as u32 * 7 + 3 });
                             }
-                            (None, true) => ("Orders sealed".to_string(), Color::srgb(0.3, 0.3, 0.3)),
-                            (None, false) => ("Choosing…".to_string(), Color::srgb(0.2, 0.2, 0.2)),
-                        };
-                        row.spawn((
-                            Node { width: px(96), min_height: px(86), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::all(px(4)), border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(8)), ..default() },
-                            BackgroundColor(color),
-                            BorderColor::all(if active { FLASH } else { PAPER }),
-                        ))
-                        .with_children(|s| {
-                            s.spawn(serif(&fonts, format!("#{}", k + 1), 20.0, PAPER));
-                            s.spawn(bold(&fonts, label, 11.0, PAPER));
-                            if o.acted {
-                                s.spawn(txt(&fonts, "done", 10.0, MUTED));
-                            }
-                        });
-                        let is_target = pending.is_some_and(|p| p.target == *id);
-                        let flash = picking_targets.is_some_and(|src| enemies(view, c, src).contains(id));
-                        let mut opts = PlateOpts { compact: true, flash, selected: is_target, ..default() };
-                        if flash {
-                            opts.clickable_army = false;
-                        }
-                        let plate = army_plate(row, &fonts, assets, view, army, opts);
-                        if let (true, Some(src)) = (flash, picking_targets) {
-                            row.commands().entity(plate).insert((UiAction::StrategyTarget { army: src, target: *id }, Hoverable));
                         }
                     });
                 }
-            });
-
-            // Left: dice tray + recent strikes.
-            root.spawn((
-                BlocksCamera,
-                Node { position_type: PositionType::Absolute, top: px(170), left: px(12), width: px(420), max_height: percent(70), flex_direction: FlexDirection::Column, row_gap: px(6), overflow: Overflow::scroll_y(), ..panel_node() },
-                BackgroundColor(PANEL),
-                BorderColor::all(LINE),
-            ))
-            .with_children(|d| {
-                d.spawn(bold(&fonts, "Dice tray", 16.0, GOLD));
-                let strike = c.history.last();
-                match strike {
-                    Some(s) => {
-                        d.spawn(bold(&fonts, format!("{} — {}", s.strategy, s.attacker_label), 13.0, INK));
-                        d.spawn(txt(&fonts, format!("against {}", s.target_label), 12.0, MUTED));
-                        for melee in [true, false] {
-                            let dice: Vec<_> = s.dice.iter().filter(|x| x.melee == melee).collect();
-                            if dice.is_empty() {
-                                continue;
-                            }
-                            d.spawn(txt(&fonts, if melee { format!("Melee: {} damage", s.melee) } else { format!("Ranged: {} damage", s.ranged) }, 13.0, INK));
-                            d.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(5), row_gap: px(5), ..default() }).with_children(|tray| {
-                                for (n, die) in dice.iter().enumerate() {
-                                    let color = assets.dice.get(&die.dice_id).map(|x| hex_color(&x.required.color)).unwrap_or(MUTED);
-                                    let id = tray.spawn(Node::default()).id();
-                                    tray.commands().entity(id).with_children(|w| die_face(w, &fonts, color, die.stars, 40.0));
-                                    if fresh_roll {
-                                        tray.commands().entity(id).insert(RollingDie { left: 0.5 + n as f32 * 0.06, stars: die.stars, seed: n as u32 * 7 + 3 });
-                                    }
-                                }
-                            });
+                if let Some((_, (.., done))) = strike {
+                    b.spawn(Node { column_gap: px(10), ..default() }).with_children(|r| {
+                        button(r, &fonts, "Undo", UiAction::HitUndo, Color::srgb(0.3, 0.3, 0.35), 15.0);
+                        button(r, &fonts, "Auto-assign", UiAction::HitAuto, Color::srgb(0.3, 0.38, 0.55), 15.0);
+                        if done {
+                            button(r, &fonts, "Confirm damage", UiAction::HitConfirm, Color::srgb(0.65, 0.5, 0.15), 16.0);
+                        } else {
+                            disabled_button(r, &fonts, "Confirm damage", 16.0);
                         }
-                    }
-                    None => {
-                        d.spawn(txt(&fonts, "No dice rolled yet this battle.", 13.0, MUTED));
-                    }
-                }
-                d.spawn(bold(&fonts, "Battle log", 13.0, GOLD));
-                for line in c.log.iter().rev().take(10) {
-                    d.spawn(txt(&fonts, line.clone(), 11.5, INK));
-                }
-                button(d, &fonts, "Dice Codex", UiAction::Nav(View::Codex), Color::srgb(0.3, 0.25, 0.45), 13.0);
-            });
-
-            // Bottom: orders or hit assignment.
-            root.spawn((
-                BlocksCamera,
-                Node { position_type: PositionType::Absolute, bottom: px(12), left: px(446), right: px(494), flex_direction: FlexDirection::Column, row_gap: px(8), ..panel_node() },
-                BackgroundColor(Color::srgba(0.07, 0.10, 0.08, 0.95)),
-                BorderColor::all(GOLD),
-            ))
-            .with_children(|b| {
-                if c.i_assign {
-                    if let Some(p) = &c.pending {
-                        hit_panel(b, &fonts, view, assets, p, &draft.hits);
-                    }
-                } else if !c.awaiting_me.is_empty() {
-                    for army_id in c.awaiting_me.clone() {
-                        orders_panel(b, &fonts, view, assets, c, army_id, draft.picking);
-                    }
-                } else {
-                    let msg = match (&c.pending, c.step) {
-                        (Some(p), _) => format!("Waiting for {} to assign {} damage…", view.players.get(p.by_player).map(|x| x.name.as_str()).unwrap_or("?"), p.melee + p.ranged),
-                        (None, DuelStep::Strategies) => {
-                            let waiting: Vec<String> = c.orders.iter().filter(|o| !o.chosen).filter_map(|o| match o.side {
-                                Side::Player(p) => Some(view.players[p].name.clone()),
-                                Side::Neutral => c.neutral_controller.map(|n| format!("{} (neutrals)", view.players[n].name)),
-                            }).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-                            format!("Waiting for orders from {}", waiting.join(", "))
-                        }
-                        _ => "The battle rages…".into(),
-                    };
-                    b.spawn(bold(&fonts, msg, 16.0, INK));
-                    b.spawn(txt(&fonts, "Strategies are secret until an army acts or is attacked. Defense retaliates once per round (unless ambushed); Ambush strikes first but costs 1.5× supply; Regroup refills supply but exposes your ranged units.", 12.0, MUTED));
+                    });
+                } else if draft.picking.is_some() {
+                    button(b, &fonts, "Back", UiAction::Cancel, BUTTON_DANGER, 14.0);
                 }
             });
         });
 }
 
-fn orders_panel(b: &mut ChildSpawnerCommands, fonts: &Fonts, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, c: &CombatView, army_id: u64, picking: Option<(u64, StratKind)>) {
-    let Some(army) = find_army(view, army_id) else { return };
-    let cost = army_supply_cost(army, assets);
-    let stock = army.supply_stock;
-    b.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|p| {
-        p.spawn(bold(fonts, format!("Orders for {} — supply {stock}, cost {cost}/round", army_title(view, army)), 16.0, GOLD));
-        match picking.filter(|x| x.0 == army_id) {
-            Some((_, StratKind::Retreat)) => {
-                let dests = targeting::retreat_targets(&view.tiles, army.owner, c.tile);
-                p.spawn(txt(fonts, "Retreat to which adjacent tile? (You give up this tile.)", 13.0, INK));
-                p.spawn(Node { column_gap: px(8), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
-                    for d in dests {
-                        let name = view.tiles.get(&d.key()).and_then(|t| assets.tiles.get(&t.config_id)).map(|t| t.required.title.as_str()).unwrap_or("?");
-                        button(r, fonts, &format!("{name} {d}"), UiAction::RetreatTo { army: army_id, to: d }, BUTTON, 14.0);
-                    }
-                    button(r, fonts, "Back", UiAction::Cancel, BUTTON_DANGER, 14.0);
-                });
-            }
-            Some((_, kind)) => {
-                p.spawn(bold(fonts, format!("{kind:?}: click a flashing enemy plate in the queue"), 14.0, FLASH));
-                button(p, fonts, "Back", UiAction::Cancel, BUTTON_DANGER, 14.0);
-            }
-            None => {
-                p.spawn(Node { column_gap: px(8), flex_wrap: FlexWrap::Wrap, row_gap: px(6), ..default() }).with_children(|r| {
-                    let ambush = (cost * 3 + 1) / 2;
-                    let opts = [
-                        (StratKind::Attack, format!("Attack ({cost})"), Color::srgb(0.6, 0.2, 0.15), cost),
-                        (StratKind::Ambush, format!("Ambush ({ambush})"), Color::srgb(0.4, 0.18, 0.5), ambush),
-                        (StratKind::Defense, format!("Defense ({cost})"), Color::srgb(0.2, 0.35, 0.6), cost),
-                        (StratKind::Regroup, "Regroup (+supply)".to_string(), Color::srgb(0.3, 0.5, 0.28), 0),
-                    ];
-                    for (kind, label, color, need) in opts {
-                        let label = if need > stock { format!("{label} ⚠") } else { label };
-                        button(r, fonts, &label, UiAction::StrategyPick { army: army_id, kind }, color, 15.0);
-                    }
-                    if targeting::retreat_targets(&view.tiles, army.owner, c.tile).is_empty() {
-                        disabled_button(r, fonts, "Retreat (no safe tile)", 14.0);
-                    } else {
-                        button(r, fonts, "Retreat", UiAction::StrategyPick { army: army_id, kind: StratKind::Retreat }, Color::srgb(0.4, 0.4, 0.4), 15.0);
-                    }
-                });
-                if cost > stock {
-                    p.spawn(txt(fonts, "⚠ Not enough supply: Attack/Ambush/Defense would be forced into Regroup (and the enemy will see it).", 12.0, Color::srgb(0.95, 0.6, 0.4)));
-                }
-            }
-        }
-    });
+/// Open the summary when a battle ends.
+fn update_report(mut actions: MessageReader<UiAction>, client: Res<Client>, mut report: ResMut<Report>) {
+    // The report is written only on a change: touching it every frame would
+    // rebuild the panel under the pointer and swallow clicks.
+    if actions.read().any(|a| matches!(a, UiAction::HideReport)) && report.open {
+        report.open = false;
+    }
+    let Some(view) = &client.view else { return };
+    let fighting = view.combat.is_some();
+    if report.fighting != fighting {
+        report.fighting = fighting;
+        report.open = !fighting && !view.battle_losses.is_empty();
+    }
 }
 
-fn hit_panel(b: &mut ChildSpawnerCommands, fonts: &Fonts, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, p: &PendingStrike, hits: &[(bool, usize)]) {
-    let Some(target) = find_army(view, p.target) else { return };
-    let (need_m, got_m, need_r, got_r, legal, done) = hit_state(view, assets, p, hits);
-    let verb = if p.retaliation { "Retaliation" } else { "Strike" };
-    b.spawn(bold(fonts, format!("{verb}! Assign damage to {}", army_title(view, target)), 17.0, GOLD));
-    b.spawn(txt(fonts, format!("Melee {got_m}/{need_m} · Ranged {got_r}/{need_r} — click a unit for each point of damage. {}", if p.exposed { "The enemy is regrouping: melee can reach their ranged units!" } else { "Melee cannot reach ranged units while a melee unit stands." }), 13.0, INK));
-    let mut preview: Vec<(usize, i32)> = Vec::new();
-    for (_, i) in hits {
-        match preview.iter_mut().find(|(k, _)| k == i) {
-            Some((_, d)) => *d += 1,
-            None => preview.push((*i, 1)),
-        }
+fn build_report(mut commands: Commands, report: Res<Report>, client: Res<Client>, fonts: Res<Fonts>, roots: Query<Entity, With<ReportRoot>>) {
+    if !report.is_changed() {
+        return;
     }
-    army_plate(b, fonts, assets, view, target, PlateOpts { hit_targets: Some(legal), preview_damage: preview, ..default() });
-    b.spawn(Node { column_gap: px(10), ..default() }).with_children(|r| {
-        button(r, fonts, "Undo", UiAction::HitUndo, Color::srgb(0.3, 0.3, 0.35), 15.0);
-        button(r, fonts, "Auto-assign", UiAction::HitAuto, Color::srgb(0.3, 0.38, 0.55), 15.0);
-        if done {
-            button(r, fonts, "Confirm damage", UiAction::HitConfirm, Color::srgb(0.65, 0.5, 0.15), 16.0);
-        } else {
-            disabled_button(r, fonts, "Confirm damage", 16.0);
-        }
-    });
+    for e in &roots {
+        commands.entity(e).despawn();
+    }
+    let (Some(view), Some(assets)) = (&client.view, &client.assets) else { return };
+    if !report.open {
+        return;
+    }
+    commands
+        .spawn((ReportRoot, Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, Pickable::IGNORE, GlobalZIndex(30)))
+        .with_children(|root| {
+            root.spawn((
+                BlocksCamera,
+                Node { width: px(520), max_width: percent(94), max_height: percent(80), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(10), ..panel_node() },
+                BackgroundColor(Color::srgba(0.12, 0.05, 0.04, 0.97)),
+                BorderColor::all(GOLD),
+            ))
+            .with_children(|p| {
+                p.spawn(serif(&fonts, "Battle losses", 26.0, GOLD));
+                p.spawn(Node { width: percent(100), flex_direction: FlexDirection::Column, row_gap: px(10), overflow: Overflow::scroll_y(), flex_shrink: 1.0, min_height: px(0), ..default() })
+                    .with_children(|list| {
+                        for army in &view.battle_losses {
+                            let (name, color) = match army.side {
+                                Side::Player(p) => (
+                                    format!("{} · Army {}", view.players[p].name, army.index),
+                                    hex_color(&view.players[p].color),
+                                ),
+                                Side::Neutral => (format!("Neutral army {}", army.index), hex_color("#95a5a6")),
+                            };
+                            list.spawn(Node { column_gap: px(10), align_items: AlignItems::FlexStart, ..default() }).with_children(|row| {
+                                row.spawn((Node { width: px(14), height: px(18), flex_shrink: 0.0, ..default() }, BackgroundColor(color)));
+                                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(2), ..default() }).with_children(|c| {
+                                    let fate = if army.wiped_out { " · wiped out" } else { "" };
+                                    c.spawn(bold(&fonts, format!("{name}{fate}"), 16.0, INK));
+                                    if army.lost.is_empty() {
+                                        c.spawn(txt(&fonts, "No losses", 14.0, MUTED));
+                                    }
+                                    let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
+                                    for id in &army.lost {
+                                        *counts.entry(assets.unit(id).map(|u| u.required.title.as_str()).unwrap_or(id)).or_default() += 1;
+                                    }
+                                    for (unit, n) in counts {
+                                        c.spawn(txt(&fonts, format!("-{n}  {unit}"), 14.0, Color::srgb(0.95, 0.55, 0.45)));
+                                    }
+                                });
+                            });
+                        }
+                    });
+                button(p, &fonts, "Hide", UiAction::HideReport, BUTTON, 16.0);
+            });
+        });
 }
 
 /// Tumbling dice: faces flicker before settling on the rolled value.

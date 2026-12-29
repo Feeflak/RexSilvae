@@ -5,7 +5,7 @@ use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::{AssetPack, AssetsResult};
-use crate::combat::{CombatState, CombatView};
+use crate::combat::{ArmyLosses, CombatState, CombatView};
 use crate::map_gen::generate_map;
 use crate::types::{
     CardInstance, CardKind, HexCoord, Material, Notification, NotificationKind, Phase, Resources, Side, Tile,
@@ -156,7 +156,6 @@ pub struct IncomeReport {
     /// Net material income including AP (AP replaces, other materials add).
     pub income: Resources,
     pub upkeep: Resources,
-    pub supply_production: i32,
     pub draw: i32,
     /// (tile key, building index) of buildings that would be inactive.
     pub inactive: Vec<(String, usize)>,
@@ -176,6 +175,8 @@ pub struct GameState {
     pub market: MarketState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combat: Option<CombatState>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub battle_losses: Vec<ArmyLosses>,
     pub notifications: Vec<Notification>,
     pub log: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -205,6 +206,7 @@ impl GameState {
             tiles: BTreeMap::new(),
             market: MarketState::default(),
             combat: None,
+            battle_losses: Vec::new(),
             notifications: Vec::new(),
             log: Vec::new(),
             winner: None,
@@ -379,7 +381,6 @@ impl GameState {
     pub fn income_report(&self, p: usize, assets: &AssetPack) -> IncomeReport {
         let faction = &assets.factions[&self.players[p].faction];
         let mut base = faction.palace.production.clone();
-        let mut supply = faction.palace.supply.max(1);
         let mut draw = faction.settings.draw_per_round;
 
         // (tile key, idx, built_order, cfg)
@@ -391,7 +392,6 @@ impl GameState {
             for node in &tile.nodes {
                 if let Some(cfg) = assets.nodes.get(node) {
                     base.add_all(&cfg.production.materials);
-                    supply += cfg.production.supply;
                 }
             }
             for (i, b) in tile.buildings.iter().enumerate() {
@@ -450,20 +450,14 @@ impl GameState {
                 net.add_all(&b.4);
                 net.sub_all(&b.3.upkeep);
                 report.upkeep.add_all(&b.3.upkeep);
-                supply += b.3.production.supply;
                 draw += b.3.production.draw;
             } else {
                 report.inactive.push((b.0.clone(), b.1));
             }
         }
         report.income = net;
-        report.supply_production = supply.max(1);
         report.draw = draw.max(0);
         report
-    }
-
-    pub fn supply_production(&self, p: usize, assets: &AssetPack) -> i32 {
-        self.income_report(p, assets).supply_production
     }
 
     // -------------------------------------------------------------- persistence
@@ -523,6 +517,8 @@ pub struct GameView {
     pub market: MarketState,
     pub me: PrivateView,
     pub combat: Option<CombatView>,
+    /// Losses of the latest round's battles.
+    pub battle_losses: Vec<ArmyLosses>,
     pub notifications: Vec<Notification>,
     pub log: Vec<String>,
     pub winner: Option<usize>,
@@ -629,6 +625,7 @@ impl GameState {
                 reserve_slots: self.reserve_slots(player, assets),
             },
             combat: self.combat.as_ref().map(|c| c.view_for(player, self)),
+            battle_losses: self.battle_losses.clone(),
             notifications: self
                 .notifications
                 .iter()

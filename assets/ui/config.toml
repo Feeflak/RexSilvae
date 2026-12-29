@@ -25,7 +25,7 @@ row_spacing = 2.3
 [army]
 hover_scale = 1.4
 hover_lift = 0.8
-cascade = 0.22             # visible strip of each stacked unit card
+cascade = 0.25             # visible strip of each stacked unit card
 row_width = 20.0           # max width of a row of army plates
 
 [camera]
