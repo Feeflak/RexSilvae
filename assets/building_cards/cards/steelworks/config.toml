@@ -1,6 +1,6 @@
 [Required]
 title = "Steelworks"
-description = "+1 <steel> every round. Upkeep 1 <wood>, 1 <metal>."
+description = "+1 <steel> every round."
 tier = 4
 ilustration = "./ilustration.png"
 accent = "#2e4053"
@@ -10,12 +10,13 @@ copies = 1
 faction = ""
 
 [Build]
-wood = 4
+wood = 6
 metal = 5
+salt = 2
 
 [Production]
 steel = 1
 
 [Upkeep]
-wood = 1
-metal = 1
+wood = 2
+metal = 2

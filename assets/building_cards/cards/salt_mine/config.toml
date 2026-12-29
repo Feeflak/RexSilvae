@@ -1,6 +1,6 @@
 [Required]
 title = "Salt Mine"
-description = "+2 <salt> (+1 per salt node here). Upkeep 1 <food>."
+description = "+2 <salt> (+1 per salt node here)."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#f0f3f4"

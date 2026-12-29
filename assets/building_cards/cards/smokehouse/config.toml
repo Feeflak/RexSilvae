@@ -1,6 +1,6 @@
 [Required]
 title = "Smokehouse"
-description = "+1 <food>, and +1 <food> per food node on this tile. Upkeep 1 <wood>."
+description = "+1 <food>, and +1 <food> per food node on this tile."
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#a04000"

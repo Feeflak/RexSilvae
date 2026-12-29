@@ -1,6 +1,6 @@
 [Required]
 title = "Beaver Lumber Mill"
-description = "+1 <wood>, and +1 <wood> per wood node on this tile. Upkeep 1 <food>."
+description = "+1 <wood>, and +1 <wood> per wood node on this tile."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#935116"

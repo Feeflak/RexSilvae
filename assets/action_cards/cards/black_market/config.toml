@@ -1,21 +1,22 @@
 [Required]
 title = "Black Market Deal"
-description = "Buy any market card with each cost reduced by 1."
+description = "Buy any market card with each cost of salt reduced by 3."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#2e86c1"
 view = "market"
 flavor = "It fell off a cart."
 market = true
-copies = 1
+copies = 3
 faction = "raccoons"
 
 [Play]
 ap = 1
-salt = 3
 
 [Effect]
-buy_from_market = { kind = "any", discount = 1 }
+buy_from_market = { kind = "any", discount = ["salt" = 3] }
 
 [Buy]
 salt = 6
+food = 6
+metal = 2

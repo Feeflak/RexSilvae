@@ -1,21 +1,22 @@
 [Required]
 title = "Acorn Cache"
-description = "<store> 1 card from your hand off-hand (it is kept between rounds). Gain 1 <food>."
+description = "<store> 1 card from your hand off-hand (it is kept between rounds)."
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#5d8a4e"
 view = "deck"
 flavor = "Buried for later. Probably found by someone else."
 market = true
-copies = 1
+copies = 3
 faction = ""
 
 [Play]
 ap = 1
+food = 5
 
 [Effect]
 store_card = 1
-gain = { food = 1 }
 
 [Buy]
-food = 2
+food = 5
+metal = 2

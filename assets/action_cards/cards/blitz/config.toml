@@ -7,11 +7,10 @@ accent = "#8e44ad"
 view = "map"
 flavor = "Here, then there, then gone."
 market = true
-copies = 1
+copies = 5
 faction = ""
 
 [Play]
-ap = 1
 food = 2
 
 [Effect]

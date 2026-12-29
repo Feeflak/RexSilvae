@@ -1,0 +1,25 @@
+[Required]
+title = "windmill"
+description = "+2 <food> every round, and +2 <food> per food node on this tile."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#d68910"
+flavor = "You spin me round round..."
+market = true
+copies = 3
+faction = ""
+
+[Build]
+wood = 4
+metal = 1
+
+[Production]
+food = 2
+
+
+[upkeep]
+metal = 2
+
+[Bonus]
+node_kind = "food"
+food = 2

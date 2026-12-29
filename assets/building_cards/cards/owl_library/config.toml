@@ -1,6 +1,6 @@
 [Required]
 title = "Owl Library"
-description = "Draw +1 card every round. Upkeep 1 <food>."
+description = "Draw +1 card every round."
 tier = 3
 ilustration = "./ilustration.png"
 accent = "#1f618d"
@@ -17,4 +17,4 @@ metal = 2
 draw = 1
 
 [Upkeep]
-food = 1
+food = 2

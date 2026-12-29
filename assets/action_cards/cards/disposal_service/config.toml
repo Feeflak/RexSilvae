@@ -1,0 +1,21 @@
+[Required]
+title = "Disposal service"
+description = "Destroy one card from your deck."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5d8a4e"
+view = "deck"
+flavor = "Into the bin it goes."
+market = true
+copies = 3
+faction = ""
+
+[Play]
+ap = 1
+salt = 4
+
+[Effect]
+destroy_card = 1
+
+[Buy]
+metal = 2
