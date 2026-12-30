@@ -7,7 +7,7 @@ accent = "#2e86c1"
 view = "map"
 flavor = "A second banner, a second front."
 market = true
-copies = 1
+copies = 5
 faction = ""
 
 [Play]

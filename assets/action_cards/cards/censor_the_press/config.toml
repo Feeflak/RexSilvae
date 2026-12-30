@@ -1,20 +1,20 @@
 [Required]
 title = "Censor the Press"
-description = "<destroyed>: remove up to 2 Propaganda Pamphlets from your hand and discard pile."
+description = "<destroyed>: remove up to 3 Propaganda Pamphlets from your hand and discard pile."
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#c0392b"
 view = "deck"
 flavor = "Print less. Purr more."
-market = false
-copies = 1
+market = true
+copies = 2
 faction = "cat_republic"
 
 [Play]
-ap = 2
+ap = 1
 
 [Effect]
-purge_clog = 2
+purge_clog = 3
 
 [Buy]
 food = 2
