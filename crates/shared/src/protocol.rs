@@ -24,6 +24,7 @@ pub enum ClientMessage {
     ChooseEventOption(usize),
     // Combat
     SubmitStrategy { army_id: u64, strategy: Strategy },
+    SpinWheel(usize),
     AssignHits(HitAssignment),
     Ping,
 }

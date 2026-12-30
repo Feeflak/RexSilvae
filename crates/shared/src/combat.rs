@@ -30,8 +30,11 @@ pub struct CombatState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duel: Option<Duel>,
     pub log: Vec<String>,
-    /// Most recent strikes (public: dice are rolled in the open).
+    /// Most recent strikes (public: wheels are spun in the open).
     pub history: Vec<StrikeRecord>,
+    /// Strikes made so far, to tell them apart.
+    #[serde(default)]
+    pub strikes: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +87,8 @@ pub struct DieRoll {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingStrike {
+    #[serde(default)]
+    pub id: u64,
     pub attacker: u64,
     pub target: u64,
     /// Player who assigns the damage (attacker's controller).
@@ -91,13 +96,27 @@ pub struct PendingStrike {
     pub melee: i32,
     pub ranged: i32,
     pub dice: Vec<DieRoll>,
+    /// Which of `dice` the attacker has spun; damage waits for all of them.
+    #[serde(default)]
+    pub spun: Vec<bool>,
     pub retaliation: bool,
     /// Target is regrouping: melee may hit its ranged units.
     pub exposed: bool,
 }
 
+impl PendingStrike {
+    pub fn is_spun(&self, wheel: usize) -> bool {
+        self.spun.get(wheel) == Some(&true)
+    }
+    pub fn all_spun(&self) -> bool {
+        (0..self.dice.len()).all(|i| self.is_spun(i))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StrikeRecord {
+    #[serde(default)]
+    pub id: u64,
     pub combat_round: u32,
     pub attacker: u64,
     pub attacker_label: String,
@@ -346,7 +365,7 @@ impl GameState {
     /// Start combat for every tile with 2+ sides (spec 9.1 step 4).
     pub fn begin_combat(&mut self, assets: &AssetPack) {
         let queue: Vec<HexCoord> = self.tiles.values().filter(|t| t.sides().len() >= 2).map(|t| t.coord).collect();
-        self.combat = Some(CombatState { queue, duel: None, log: vec![], history: vec![] });
+        self.combat = Some(CombatState { queue, duel: None, log: vec![], history: vec![], strikes: 0 });
         self.battle_losses.clear();
         self.phase = Phase::Combat;
         self.next_fight(assets);
@@ -630,7 +649,7 @@ impl GameState {
                         o.revealed = true;
                     }
                     self.roll_strike(id, target, strategy, false, assets);
-                    self.skip_if_harmless(assets);
+                    self.skip_if_unarmed(assets);
                 }
             }
         }
@@ -673,7 +692,13 @@ impl GameState {
             }
         }
         let by_player = self.controller_of(army.owner).unwrap_or(0);
+        let id = {
+            let cs = self.cs();
+            cs.strikes += 1;
+            cs.strikes
+        };
         let record = StrikeRecord {
+            id,
             combat_round: self.duel().map(|d| d.round).unwrap_or(0),
             attacker,
             attacker_label: self.army_label(attacker),
@@ -685,9 +710,6 @@ impl GameState {
             ranged,
             retaliation,
         };
-        let verb = if retaliation { "retaliates against" } else if matches!(strategy, Strategy::Ambush { .. }) { "ambushes" } else { "attacks" };
-        let msg = format!("{} {verb} {}: {melee} melee + {ranged} ranged", record.attacker_label, record.target_label);
-        self.clog(msg);
         let cs = self.cs();
         cs.history.push(record);
         if cs.history.len() > 40 {
@@ -695,15 +717,43 @@ impl GameState {
         }
         let d = self.duel_mut().unwrap();
         d.step = DuelStep::AssignHits;
-        d.pending = Some(PendingStrike { attacker, target, by_player, melee, ranged, dice, retaliation, exposed });
+        let spun = vec![false; dice.len()];
+        d.pending = Some(PendingStrike { id, attacker, target, by_player, melee, ranged, dice, spun, retaliation, exposed });
     }
 
-    /// A strike that rolled no damage needs no confirmation.
-    fn skip_if_harmless(&mut self, assets: &AssetPack) {
+    /// A strike with no wheels to spin needs no confirmation.
+    fn skip_if_unarmed(&mut self, assets: &AssetPack) {
         let Some(p) = self.duel().and_then(|d| d.pending.clone()) else { return };
-        if p.melee + p.ranged == 0 {
+        if p.dice.is_empty() {
             let _ = self.apply_assignment(p.by_player, HitAssignment::default(), assets);
         }
+    }
+
+    /// The attacker's controller spins one wheel of the pending strike. Its
+    /// outcome is already rolled; spinning is what shows it to the table.
+    pub fn spin_wheel(&mut self, player: usize, wheel: usize) -> Result<(), String> {
+        let p = self.duel_mut().and_then(|d| d.pending.as_mut()).ok_or("no wheel to spin")?;
+        if p.by_player != player {
+            return Err("it is not your strike".into());
+        }
+        if wheel >= p.dice.len() {
+            return Err("there is no such wheel".into());
+        }
+        // A repeated click is harmless.
+        if p.is_spun(wheel) {
+            return Ok(());
+        }
+        p.spun.resize(p.dice.len(), false);
+        p.spun[wheel] = true;
+        if p.all_spun() {
+            let id = p.id;
+            let record = self.cs().history.iter().rev().find(|r| r.id == id).cloned();
+            if let Some(r) = record {
+                let verb = if r.retaliation { "retaliates against" } else if r.strategy == "Ambush" { "ambushes" } else { "attacks" };
+                self.clog(format!("{} {verb} {}: {} melee + {} ranged", r.attacker_label, r.target_label, r.melee, r.ranged));
+            }
+        }
+        Ok(())
     }
 
     /// The attacker's controller distributes the rolled damage.
@@ -711,6 +761,9 @@ impl GameState {
         let p = self.duel().and_then(|d| d.pending.clone()).ok_or("no damage to assign")?;
         if p.by_player != player {
             return Err("it is not your strike to assign".into());
+        }
+        if !p.all_spun() {
+            return Err("spin every wheel first".into());
         }
         self.apply_assignment(player, assignment, assets)
     }
@@ -760,7 +813,7 @@ impl GameState {
                         order.revealed = true;
                     }
                     self.roll_strike(p.target, p.attacker, Strategy::Defense, true, assets);
-                    self.skip_if_harmless(assets);
+                    self.skip_if_unarmed(assets);
                     if self.duel().is_some_and(|d| d.pending.is_some()) {
                         return Ok(());
                     }

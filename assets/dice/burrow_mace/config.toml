@@ -1,6 +1,0 @@
-[Required]
-name = "Burrow Mace"
-color = "#b7950b"
-category = "melee"
-faces = [0, 1, 2, 1, 0, 1]
-description = "Forged in the dark, swung in the dark."

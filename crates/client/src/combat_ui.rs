@@ -1,7 +1,7 @@
 //! The battle, played on the table (spec 11.1): the fighting armies' boards in
 //! a column in the order they act, each with its order card to the right.
 //! Orders are cards placed from your hand; damage is assigned by clicking the
-//! unit cards. Only the prompt and the dice are flat UI.
+//! unit cards. Only the prompt and the wheels (see `wheel`) are flat UI.
 
 use std::collections::HashSet;
 
@@ -16,11 +16,12 @@ use rexsilvae_shared::types::{Army, HexCoord, Side, Strategy, UnitClass};
 
 use crate::camera::{CamRig, MainCamera, station_pos};
 use crate::card3d::{Card3d, CardAssets, CardTextures, GlowState, Spawn3d, W};
-use crate::cards::{OrderFace, army_title, die_face, side_color};
+use crate::cards::{OrderFace, army_title, side_color};
 use crate::hud::BlocksCamera;
 use crate::net::Net;
 use crate::stations::{Hits, Labels, PlateLook, StationLabel, army_board, label, plate};
 use crate::theme::*;
+use crate::wheel::Wheels;
 use crate::{Client, Screen, Toast, UiAction, View};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,8 +43,10 @@ pub struct Draft {
     pub retreat: HashSet<HexCoord>,
     /// Damage clicks in order: (melee?, unit index).
     hits: Vec<(bool, usize)>,
-    /// Identity of the strike the hits belong to.
-    strike_key: String,
+    /// The strike the hits belong to.
+    strike: u64,
+    /// The only possible assignment has been filled in for it.
+    filled: bool,
     version: u64,
 }
 
@@ -61,7 +64,7 @@ impl Plugin for CombatUiPlugin {
         app.init_resource::<Draft>()
             .init_resource::<Report>()
             .add_systems(Update, (update_report, build_report).chain().run_if(in_state(Screen::Game)))
-            .add_systems(Update, (combat_actions, sync_draft, build_battle, build_prompt, roll_dice).chain().run_if(in_state(Screen::Game)))
+            .add_systems(Update, (combat_actions, sync_draft, build_battle, build_prompt).chain().run_if(in_state(Screen::Game)))
             .add_systems(OnExit(Screen::Game), |mut c: Commands, q: Query<Entity, Or<(With<BattleRoot>, With<PromptRoot>, With<ReportRoot>)>>, mut report: ResMut<Report>| {
                 *report = default();
                 for e in &q {
@@ -81,20 +84,9 @@ struct PromptRoot;
 #[derive(Component)]
 struct ReportRoot;
 
-#[derive(Component)]
-struct RollingDie {
-    left: f32,
-    stars: i32,
-    seed: u32,
-}
-
 /// The army whose orders I am choosing: the clicked one, else the first waiting.
 fn selected(c: &CombatView, draft: &Draft) -> Option<u64> {
     draft.selected.filter(|a| c.awaiting_me.contains(a)).or_else(|| c.awaiting_me.first().copied())
-}
-
-fn strike_key(p: &PendingStrike) -> String {
-    format!("{}>{}:{}:{}:{}", p.attacker, p.target, p.melee, p.ranged, p.dice.len())
 }
 
 fn find_army<'a>(view: &'a GameView, id: u64) -> Option<&'a Army> {
@@ -161,7 +153,7 @@ fn enemies(view: &GameView, c: &CombatView, army: u64) -> Vec<u64> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net: Res<Net>, mut rig: ResMut<CamRig>, mut draft: ResMut<Draft>, mut toasts: MessageWriter<Toast>) {
+fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net: Res<Net>, wheels: Res<Wheels>, mut rig: ResMut<CamRig>, mut draft: ResMut<Draft>, mut toasts: MessageWriter<Toast>) {
     let (Some(view), Some(assets)) = (&client.view, &client.assets) else { return };
     let Some(c) = &view.combat else {
         actions.clear();
@@ -216,7 +208,7 @@ fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net
                 }
             }
             UiAction::HitUnit(i) => {
-                let Some(p) = c.pending.as_ref().filter(|_| c.i_assign) else { continue };
+                let Some(p) = c.pending.as_ref().filter(|p| c.i_assign && wheels.ready(p)) else { continue };
                 let (need_m, got_m, _, _, legal, done) = hit_state(view, assets, p, &draft.hits);
                 if done {
                     toasts.write(Toast::info("All damage is assigned: press Confirm"));
@@ -232,7 +224,7 @@ fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net
                 draft.version += 1;
             }
             UiAction::HitAuto => {
-                if let (Some(p), Some(t)) = (&c.pending, c.pending.as_ref().and_then(|p| find_army(view, p.target))) {
+                if let (Some(p), Some(t)) = (&c.pending, c.pending.as_ref().filter(|p| wheels.ready(p)).and_then(|p| find_army(view, p.target))) {
                     draft.hits = auto_hits(t, p, assets);
                     draft.version += 1;
                 }
@@ -260,20 +252,25 @@ fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net
 }
 
 /// Drop choices the game state has moved past.
-fn sync_draft(client: Res<Client>, mut draft: ResMut<Draft>, mut rig: ResMut<CamRig>) {
+fn sync_draft(client: Res<Client>, wheels: Res<Wheels>, mut draft: ResMut<Draft>, mut rig: ResMut<CamRig>) {
     let combat = client.view.as_ref().and_then(|v| v.combat.as_ref());
     // A new strike resets the hit draft.
     if let (Some(c), Some(p)) = (combat, combat.and_then(|c| c.pending.as_ref())) {
-        let k = format!("{}:{}:{}", c.round, c.history.len(), strike_key(p));
-        if draft.strike_key != k {
-            draft.strike_key = k;
+        if draft.strike != p.id {
+            draft.strike = p.id;
+            draft.filled = false;
             draft.hits.clear();
+            draft.version += 1;
+        }
+        // Filled only once the wheels stop, so the damage is not given away.
+        if !draft.filled && c.i_assign && wheels.ready(p) {
+            draft.filled = true;
             if let (Some(view), Some(assets)) = (&client.view, &client.assets) {
-                if let Some(t) = find_army(view, p.target).filter(|t| c.i_assign && forced_assignment(t, p)) {
+                if let Some(t) = find_army(view, p.target).filter(|t| forced_assignment(t, p)) {
                     draft.hits = auto_hits(t, p, assets);
+                    draft.version += 1;
                 }
             }
-            draft.version += 1;
         }
     }
     let waiting = |army| combat.is_some_and(|c| c.awaiting_me.contains(&army));
@@ -343,6 +340,7 @@ fn build_battle(
     client: Res<Client>,
     mut rig: ResMut<CamRig>,
     draft: Res<Draft>,
+    wheels: Res<Wheels>,
     fonts: Res<Fonts>,
     mut tex: ResMut<CardTextures>,
     mut images: ResMut<Assets<Image>>,
@@ -352,12 +350,12 @@ fn build_battle(
     cam: Query<Entity, With<MainCamera>>,
     roots: Query<Entity, With<BattleRoot>>,
     labels: Query<(Entity, &StationLabel)>,
-    mut built: Local<(u64, u64, bool)>,
+    mut built: Local<(u64, u64, u64, bool)>,
     // Order cards already on the table, so only new ones fly in.
     mut placed: Local<HashSet<(u64, u32)>>,
 ) {
     let showing = rig.view == View::Combat;
-    let key = (client.version, draft.version, showing);
+    let key = (client.version, draft.version, wheels.version, showing);
     let (Some(ca), Ok(cam)) = (ca, cam.single()) else { return };
     if *built == key {
         return;
@@ -394,7 +392,7 @@ fn build_battle(
         Some((src, StratKind::Attack | StratKind::Ambush)) => enemies(view, c, src),
         _ => vec![],
     };
-    let strike = c.pending.as_ref().filter(|_| c.i_assign).map(|p| (p.target, hit_state(view, assets, p, &draft.hits).4));
+    let strike = c.pending.as_ref().filter(|p| c.i_assign && wheels.ready(p)).map(|p| (p.target, hit_state(view, assets, p, &draft.hits).4));
     let mut damage: Vec<(usize, i32)> = Vec::new();
     for (_, i) in &draft.hits {
         match damage.iter_mut().find(|(k, _)| k == i) {
@@ -510,20 +508,20 @@ fn build_battle(
     commands.entity(cam).add_child(hand_root);
 }
 
-/// The strip under the top bar: what to do now, and the dice just rolled.
+/// The strip under the top bar: what to do now.
 #[allow(clippy::too_many_arguments)]
 fn build_prompt(
     mut commands: Commands,
     client: Res<Client>,
     rig: Res<CamRig>,
     draft: Res<Draft>,
+    wheels: Res<Wheels>,
     fonts: Res<Fonts>,
     roots: Query<Entity, With<PromptRoot>>,
-    mut built: Local<(u64, u64, bool)>,
-    mut last_history: Local<usize>,
+    mut built: Local<(u64, u64, u64, bool)>,
 ) {
     let showing = rig.view == View::Combat;
-    let key = (client.version, draft.version, showing);
+    let key = (client.version, draft.version, wheels.version, showing);
     if *built == key {
         return;
     }
@@ -533,15 +531,21 @@ fn build_prompt(
     }
     let (Some(view), Some(assets)) = (&client.view, &client.assets) else { return };
     let Some(c) = view.combat.as_ref().filter(|_| showing) else { return };
-    let fresh_roll = c.history.len() != *last_history;
-    *last_history = c.history.len();
     let me = view.for_player;
     let player = |p: usize| view.players.get(p).map(|x| x.name.as_str()).unwrap_or("?");
 
-    let strike = c.pending.as_ref().filter(|_| c.i_assign).map(|p| (p, hit_state(view, assets, p, &draft.hits)));
+    let strike = c.pending.as_ref().filter(|p| c.i_assign && wheels.ready(p)).map(|p| (p, hit_state(view, assets, p, &draft.hits)));
+    let spinning = c.pending.as_ref().filter(|p| c.i_assign && !wheels.ready(p));
     let prompt = if let Some((p, (need_m, got_m, need_r, got_r, ..))) = &strike {
         let verb = if p.retaliation { "Retaliation" } else { "Strike" };
-        format!("{verb}! Click units to assign damage: melee {got_m}/{need_m}, ranged {got_r}/{need_r}")
+        if need_m + need_r == 0 {
+            format!("{verb}: every wheel missed")
+        } else {
+            format!("{verb}! Click units to assign damage: melee {got_m}/{need_m}, ranged {got_r}/{need_r}")
+        }
+    } else if let Some(p) = spinning {
+        let verb = if p.retaliation { "Strike back" } else { "Your attack" };
+        format!("{verb}! Press SPIN for each wheel ({}/{} stopped)", wheels.landed_count(p), p.dice.len())
     } else if let Some(army) = selected(c, &draft).and_then(|id| find_army(view, id)) {
         match draft.picking {
             Some((_, StratKind::Retreat)) => "Click a flashing tile to retreat to".into(),
@@ -549,7 +553,8 @@ fn build_prompt(
             None => format!("Place an order card for {}", army_title(view, army)),
         }
     } else if let Some(p) = &c.pending {
-        format!("Waiting for {} to assign {} damage", player(p.by_player), p.melee + p.ranged)
+        let doing = if wheels.ready(p) { "assign the damage" } else { "spin the wheels" };
+        format!("Waiting for {} to {doing}", player(p.by_player))
     } else {
         let waiting: std::collections::BTreeSet<&str> = c
             .orders
@@ -575,21 +580,12 @@ fn build_prompt(
             .with_children(|b| {
                 b.spawn(txt(&fonts, format!("Battle at {} · round {}/{}{neutrals}", c.tile, c.round, c.max_rounds), 13.0, MUTED));
                 b.spawn(bold(&fonts, prompt, 17.0, GOLD));
-                if let Some(s) = c.history.last() {
-                    b.spawn(Node { align_items: AlignItems::Center, column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, ..default() }).with_children(|tray| {
-                        tray.spawn(txt(&fonts, format!("{} hits {}: {} melee, {} ranged", s.attacker_label, s.target_label, s.melee, s.ranged), 13.0, INK));
-                        for (n, die) in s.dice.iter().enumerate() {
-                            let color = assets.dice.get(&die.dice_id).map(|x| hex_color(&x.required.color)).unwrap_or(MUTED);
-                            let id = tray.spawn(Node::default()).id();
-                            tray.commands().entity(id).with_children(|w| die_face(w, &fonts, color, die.stars, 32.0));
-                            if fresh_roll {
-                                tray.commands().entity(id).insert(RollingDie { left: 0.5 + n as f32 * 0.06, stars: die.stars, seed: n as u32 * 7 + 3 });
-                            }
-                        }
-                    });
-                }
-                if let Some((_, (.., done))) = strike {
+                if let Some((_, (need_m, _, need_r, _, _, done))) = strike {
                     b.spawn(Node { column_gap: px(10), ..default() }).with_children(|r| {
+                        if need_m + need_r == 0 {
+                            button(r, &fonts, "Continue", UiAction::HitConfirm, Color::srgb(0.65, 0.5, 0.15), 16.0);
+                            return;
+                        }
                         button(r, &fonts, "Undo", UiAction::HitUndo, Color::srgb(0.3, 0.3, 0.35), 15.0);
                         button(r, &fonts, "Auto-assign", UiAction::HitAuto, Color::srgb(0.3, 0.38, 0.55), 15.0);
                         if done {
@@ -674,29 +670,4 @@ fn build_report(mut commands: Commands, report: Res<Report>, client: Res<Client>
                 button(p, &fonts, "Hide", UiAction::HideReport, BUTTON, 16.0);
             });
         });
-}
-
-/// Tumbling dice: faces flicker before settling on the rolled value.
-fn roll_dice(mut commands: Commands, time: Res<Time>, rig: Res<CamRig>, mut q: Query<(Entity, &mut RollingDie, &Children)>, children: Query<&Children>, mut texts: Query<&mut Text>, mut tf: Query<&mut UiTransform>) {
-    for (e, mut r, kids) in &mut q {
-        r.left -= time.delta_secs() * rig.anim_speed;
-        r.seed = r.seed.wrapping_mul(1103515245).wrapping_add(12345);
-        let shown = if r.left > 0.0 { ((r.seed >> 16) % 3) as i32 } else { r.stars };
-        for k in kids.iter() {
-            if let Ok(mut t) = tf.get_mut(k) {
-                t.rotation = Rot2::degrees(if r.left > 0.0 { ((r.seed >> 8) % 60) as f32 - 30.0 } else { 0.0 });
-            }
-            for g in children.get(k).into_iter().flatten() {
-                if let Ok(mut text) = texts.get_mut(*g) {
-                    text.0 = match shown {
-                        0 => "·".into(),
-                        n => "★".repeat(n as usize),
-                    };
-                }
-            }
-        }
-        if r.left <= 0.0 {
-            commands.entity(e).remove::<RollingDie>();
-        }
-    }
 }

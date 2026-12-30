@@ -1,6 +1,6 @@
 [Required]
 title = "Republican Guard"
-description = "Melee · 4 HP · supply -1 · 2× Claw Rake"
+description = "Melee · 4 HP · supply -1 · 2× Silver Wheel"
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#c0392b"
@@ -13,7 +13,7 @@ faction = "cat_republic"
 [Stats]
 hp = 4
 supply = -1
-melee_dice = { claw_rake = 2 }
+melee_dice = { silver = 2 }
 ranged_dice = {  }
 
 [Recruit]

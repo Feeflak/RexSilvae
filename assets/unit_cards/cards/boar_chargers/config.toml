@@ -1,6 +1,6 @@
 [Required]
 title = "Boar Chargers"
-description = "Melee · 7 HP · supply -3 · 2× Tusk Gore"
+description = "Melee · 7 HP · supply -3 · 2× Silver Wheel"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#784212"
@@ -13,7 +13,7 @@ faction = ""
 [Stats]
 hp = 7
 supply = -3
-melee_dice = { tusk_gore = 2 }
+melee_dice = { silver = 2 }
 ranged_dice = {  }
 
 [Recruit]

@@ -18,6 +18,7 @@ mod panels;
 mod play;
 mod stations;
 mod theme;
+mod wheel;
 
 use std::sync::Arc;
 
@@ -65,6 +66,7 @@ pub enum UiAction {
     AnimSpeed(i32),
     // Combat
     StrategyPick { army: u64, kind: combat_ui::StratKind },
+    SpinWheel,
     HitUnit(usize),
     HitUndo,
     HitAuto,
@@ -93,7 +95,7 @@ impl View {
             View::Deck => "Deck",
             View::Army => "Armies",
             View::Market => "Market",
-            View::Codex => "Dice Codex",
+            View::Codex => "Wheel Codex",
             View::Combat => "Battle",
         }
     }
@@ -277,6 +279,7 @@ fn main() {
             hud::HudPlugin,
             panels::PanelsPlugin,
             combat_ui::CombatUiPlugin,
+            wheel::WheelPlugin,
             play::PlayPlugin,
             card3d::Card3dPlugin,
             stations::StationsPlugin,

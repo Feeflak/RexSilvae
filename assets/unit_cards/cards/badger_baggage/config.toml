@@ -1,6 +1,6 @@
 [Required]
 title = "Badger Baggage Train"
-description = "Supply · 4 HP · supply +3 · 1× Pebble Sling"
+description = "Supply · 4 HP · supply +3 · 1× Bronze Wheel"
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#616a6b"
@@ -14,7 +14,7 @@ faction = ""
 hp = 4
 supply = 3
 melee_dice = {  }
-ranged_dice = { pebble_sling = 1 }
+ranged_dice = { bronze = 1 }
 
 [Recruit]
 food = 2

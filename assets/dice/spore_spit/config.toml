@@ -1,6 +1,0 @@
-[Required]
-name = "Spore Spit"
-color = "#27ae60"
-category = "ranged"
-faces = [0, 1, 0, 1, 1, 2]
-description = "A cough of choking green spores."

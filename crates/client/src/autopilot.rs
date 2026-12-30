@@ -6,7 +6,7 @@
 //!
 //! Actions: nav:<overview|map|deck|army|market|codex>, shot:<name>, hand:<i>,
 //! confirm, cancel, pass, settings, tile:<q>,<r>, flagtile (first flashing tile),
-//! order:<attack|ambush|defend|regroup|retreat>, auto (assign hits), hits (confirm
+//! order:<attack|ambush|defend|regroup|retreat>, spin, auto (assign hits), hits (confirm
 //! them), board:<n> (target the n-th enemy), exit.
 
 use bevy::prelude::*;
@@ -142,6 +142,9 @@ fn run_plan(
                         out.write(UiAction::Army(o.army));
                     }
                 }
+            }
+            "spin" => {
+                out.write(UiAction::SpinWheel);
             }
             "auto" => {
                 out.write(UiAction::HitAuto);

@@ -1,5 +1,5 @@
 //! Station panels shown when the camera arrives at Deck, Armies, Market or the
-//! Dice Codex.
+//! Wheel Codex.
 
 use bevy::prelude::*;
 use rexsilvae_shared::assets::CardPick;
@@ -7,10 +7,11 @@ use rexsilvae_shared::state::GameView;
 use rexsilvae_shared::types::{CardKind, Side, TileState};
 
 use crate::camera::CamRig;
-use crate::cards::{CardLook, Ctx, PlateOpts, army_plate, die_chip, die_face, spawn_card};
+use crate::cards::{CardLook, Ctx, PlateOpts, army_plate, spawn_card};
 use crate::hud::BlocksCamera;
 use crate::play::{Play, Step, affordable, compute_step, valid_armies};
 use crate::theme::*;
+use crate::wheel::WheelPicture;
 use crate::{Client, Screen, UiAction, UiVersion, View};
 
 pub struct PanelsPlugin;
@@ -211,29 +212,23 @@ fn market_panel(p: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, st
 fn codex_panel(p: &mut ChildSpawnerCommands, ctx: &mut Ctx) {
     let fonts = ctx.fonts;
     let assets = ctx.assets;
-    section(p, fonts, "Dice Codex", "every die in the game: faces, average stars, and who rolls it");
-    p.spawn(txt(fonts, "★ = 1 damage, ★★ = 2 damage, · = miss. Melee dice are rolled first, then ranged. Square chips are melee dice, round chips are ranged.", 13.0, MUTED));
+    section(p, fonts, "Wheel Codex", "the three attack wheels, from weakest to deadliest, and who spins them");
+    p.spawn(txt(fonts, "Every attack is one spin. ★ = 1 damage, dark field = miss. Melee wheels come first, then ranged. Square chips are melee attacks, round chips are ranged.", 13.0, MUTED));
     let mut dice: Vec<_> = assets.dice.iter().collect();
-    dice.sort_by(|a, b| a.1.average().total_cmp(&b.1.average()).reverse());
+    dice.sort_by(|a, b| a.1.average().total_cmp(&b.1.average()));
     for (id, d) in dice {
         let color = hex_color(&d.required.color);
         p.spawn((
-            Node { column_gap: px(16), align_items: AlignItems::Center, padding: UiRect::all(px(8)), border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(12)), ..default() },
+            Node { column_gap: px(18), align_items: AlignItems::Center, padding: UiRect::all(px(10)), border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(12)), ..default() },
             BackgroundColor(PANEL_LIGHT),
             BorderColor::all(color),
         ))
         .with_children(|r| {
-            r.spawn(Node { flex_direction: FlexDirection::Column, width: px(230), row_gap: px(2), ..default() }).with_children(|c| {
-                c.spawn(bold(fonts, d.required.name.clone(), 17.0, color));
-                c.spawn(txt(fonts, format!("{} · avg {:.2} stars", d.required.category, d.average()), 13.0, INK));
-                if !d.required.description.is_empty() {
-                    c.spawn(txt(fonts, d.required.description.clone(), 11.0, MUTED));
-                }
-            });
-            r.spawn(Node { column_gap: px(6), ..default() }).with_children(|f| {
-                for s in d.faces() {
-                    die_face(f, fonts, color, *s, 38.0);
-                }
+            r.spawn((ImageNode::default(), WheelPicture(id.clone()), Node { width: px(130), height: px(130), flex_shrink: 0.0, ..default() }));
+            r.spawn(Node { flex_direction: FlexDirection::Column, width: px(240), row_gap: px(4), ..default() }).with_children(|c| {
+                c.spawn(bold(fonts, d.required.name.clone(), 19.0, color));
+                c.spawn(bold(fonts, format!("{:.1} damage per spin on average", d.average()), 14.0, INK));
+                c.spawn(txt(fonts, d.required.description.clone(), 13.0, MUTED));
             });
             let users: Vec<&str> = assets
                 .unit_cards
@@ -242,9 +237,8 @@ fn codex_panel(p: &mut ChildSpawnerCommands, ctx: &mut Ctx) {
                 .map(|u| u.required.title.as_str())
                 .collect();
             r.spawn(Node { flex_direction: FlexDirection::Column, max_width: px(420), ..default() }).with_children(|c| {
-                c.spawn(txt(fonts, "Rolled by:", 11.0, MUTED));
+                c.spawn(txt(fonts, "Spun by:", 11.0, MUTED));
                 c.spawn(txt(fonts, if users.is_empty() { "nobody yet".into() } else { users.join(", ") }, 12.0, INK));
-                c.spawn(Node { column_gap: px(4), ..default() }).with_children(|x| die_chip(x, fonts, assets, id, 1, 16.0));
             });
         });
     }

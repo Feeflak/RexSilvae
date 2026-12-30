@@ -1,6 +1,6 @@
 [Required]
 title = "Heron Quartermasters"
-description = "Supply · 4 HP · supply +5 · no dice"
+description = "Supply · 4 HP · supply +5 · no attacks"
 tier = 3
 ilustration = "./ilustration.png"
 accent = "#aab7b8"

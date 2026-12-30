@@ -1,6 +1,6 @@
 [Required]
 title = "Fox Longbowmen"
-description = "Ranged · 3 HP · supply -2 · 2× Longbow Volley"
+description = "Ranged · 3 HP · supply -2 · 2× Silver Wheel"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#dc7633"
@@ -14,7 +14,7 @@ faction = ""
 hp = 3
 supply = -2
 melee_dice = {  }
-ranged_dice = { longbow = 2 }
+ranged_dice = { silver = 2 }
 
 [Recruit]
 food = 2

@@ -25,7 +25,7 @@ These supersede ambiguous or contradictory statements in `ProjectDescription.md`
 | Combat end | Early end on wipe or all-retreat, otherwise 5 combat rounds; survivors hold the tile |
 | Combat exchange | **Attacker strikes, defender retaliates**; Ambush suppresses Defense retaliation |
 | Income timing | **After combat** (materials income + army supply refill + healing) |
-| Dice | Bespoke **named dice assets with distinctive colors** and custom star faces + a **Dice Codex** view; no generic 2d6 pools |
+| Dice | **Three attack wheels** (Bronze, Silver, Gold) with 0-3 star fields, spun by the attacker, + a **Wheel Codex** view |
 | Map setup | Configurable radius; **each faction has a unique fixed starting tile**, placed symmetrically on the outer ring and revealed at start |
 | Multi-side combat | Split into a **reverse-entry gauntlet of 1v1 duels**; original owner fights last; winner carries surviving units & supply |
 | Neutrals | All neutral stacks and the Coalition on a tile merge into **one neutral side**, controlled by a **randomly chosen human player** (different each combat, never the opposing player), with full control and secret strategies. **No AI anywhere.** |
@@ -195,7 +195,7 @@ class = "melee"                   # melee | ranged | supply
 [Stats]
 hp = 3
 supply = -1
-melee_dice = { rat_bite = 2 }     # <dice_id> = count
+melee_dice = { bronze = 2 }       # <wheel_id> = count
 ranged_dice = {}
 
 [Recruit]
@@ -212,28 +212,28 @@ color = "#7f8c8d"
 
 ---
 
-## 6. Dice & Damage
+## 6. Attack Wheels & Damage
 
-### 6.1 Named dice assets
-Dice are **not** generic polyhedra. Each die is a named asset with its own **distinctive color** and an ordered list of faces bearing `0`, `1` or `2` stars. Units reference die IDs and counts. A `★` (star) is one hit = **1 damage**; a blank face is a miss; `★★` is 2 damage.
+### 6.1 Wheels
+Every attack is one spin of a **wheel of fortune** with six fields. There are only three wheels, ranked so that players see at a glance what is good. A `★` is **1 damage**, a field without stars is a miss.
 
-```toml
-# assets/dice/<dice_id>/config.toml
-[Required]
-name = "Rat Bite"
-color = "#c0392b"                 # unique, distinctive color for this die
-faces = [0, 1, 0, 1, 0, 2]        # ordered face values: 0=miss, 1=hit, 2=double hit
-category = "melee"                # melee | ranged | special
-```
-Expected hits per face = `sum(faces) / len(faces)`, shown in the codex.
+| ID | Name | Fields | Avg damage |
+|---|---|---|---|
+| `bronze` | Bronze Wheel | `[0,0,0,1,1,1]` | 0.5 |
+| `silver` | Silver Wheel | `[0,0,1,1,2,2]` | 1.0 |
+| `gold` | Gold Wheel | `[0,1,1,2,2,3]` | 1.5 |
 
-### 6.2 Dice Codex
-A dedicated **Dice Codex** view (accessible from Overview and from the Combat dice area) lists every die in the game: its name, color swatch, 3D/2D die rendering, full face chart, average stars per roll, and which units use it. This lets players know exactly how good a die is before building an army.
+They are defined in `assets/dice/<id>/config.toml` (name, color, faces, description); units list wheel IDs and counts in `melee_dice` / `ranged_dice`.
 
-### 6.3 Rolling & damage assignment
-1. For each attacking army activation: roll **all melee dice first**, sum stars, and the attacker assigns **each point of damage to enemy units of choice** (respecting targeting restrictions and remaining HP; excess damage is discarded, not carried over).
-2. Then roll **all ranged dice** and assign ranged damage the same way.
-3. Every die of the same type is visually distinct by color; rolled dice stay on the left side of the Combat view for inspection.
+The server rolls every outcome when the strike is made. The attacker reveals it by pressing **Spin** once per wheel; several wheels can turn at the same time, everyone watches them, and damage is assigned only after all of them have been spun.
+
+### 6.2 Wheel Codex
+A dedicated **Wheel Codex** view shows the three wheels, their average damage and which units spin them.
+
+### 6.3 Spinning & damage assignment
+1. For each attacking army activation: the **melee wheels come first**; sum their stars, and the attacker assigns **each point of damage to enemy units of choice** (respecting targeting restrictions and remaining HP; excess damage is discarded, not carried over).
+2. Then the **ranged wheels**, whose damage is assigned the same way.
+3. The wheels of the current strike stay on the right side of the Combat view; a strike in which every wheel misses still has to be spun and confirmed.
 4. Damage is applied to the target army's unit HP; a unit at 0 HP is destroyed and removed.
 
 ---
@@ -417,8 +417,8 @@ All views except Combat are reachable from **Overview**, the central hub:
 - **Map:** full hex board; select tiles to reveal/integrate/build, select own armies and movement targets.
 - **Army view:** plates with armies and their unit cards; one column per player, other players and neutrals on subsequent rows; all armies public.
 - **Market:** three sections (Action, Unit, Building) with their current hands and costs.
-- **Combat (automatic only):** never reachable from Overview; entered automatically when combat starts. The action hand is **hidden**. The fighting armies' **army boards** lie in a column in the order they act (gauntlet armies still waiting below). The hand holds the five order cards; a player places one to the right of each army board they command (face down to others until revealed), then clicks an enemy board (Attack/Ambush) or a tile on the map (Retreat). Damage is assigned by clicking unit cards. A strip at the top shows the prompt and the dice rolled. When the battle ends, a summary of each army's losses stays up until hidden.
-- **Dice Codex:** full catalog of dice with colors, faces, average hits and units using them.
+- **Combat (automatic only):** never reachable from Overview; entered automatically when combat starts. The action hand is **hidden**. The fighting armies' **army boards** lie in a column in the order they act (gauntlet armies still waiting below). The hand holds the five order cards; a player places one to the right of each army board they command (face down to others until revealed), then clicks an enemy board (Attack/Ambush) or a tile on the map (Retreat). Damage is assigned by clicking unit cards. A strip at the top shows the prompt; the wheels and the Spin button are on the right. When the battle ends, a summary of each army's losses stays up until hidden.
+- **Wheel Codex:** the three wheels with their fields, average damage and units using them.
 - **Event modal:** 2+ clearly labeled options with costs and rewards.
 
 **View transition:** camera only moves — unzoom, pan smoothly to the target view, zoom in. Overview → Map happens by clicking the map; Overview → Deck by clicking the deck of cards, etc.
@@ -481,21 +481,16 @@ Base structure mirrors `ProjectDescription/example_assets_structure/`; node type
 
 ## 13. Small Sample Content (all numbers **[DEFAULT]**)
 
-### Dice
-| ID | Name | Color | Faces | Avg stars |
-|---|---|---|---|---|
-| `rat_bite` | Rat Bite | `#c0392b` | `[0,1,0,1,0,2]` | 0.67 |
-| `militia_club` | Militia Club | `#d35400` | `[0,0,1,1,2,0]` | 0.67 |
-| `longbow` | Longbow Volley | `#2980b9` | `[0,1,1,2,0,1]` | 0.83 |
-| `steel_axe` | Steel Axe | `#8e44ad` | `[1,0,2,1,2,0]` | 1.00 |
+### Wheels
+See §6.1.
 
 ### Units
 | Unit | Class | HP | Supply | Dice | Recruit |
 |---|---|---|---|---|---|
-| Rat Militia | melee | 3 | -1 | 2× `rat_bite` | 2 Food |
-| Dead Militia (Zombie Fungus) | melee | 2 | -1 | 1× `militia_club` | 1 Food |
-| Supply Badger | supply (ranged) | 3 | +3 | 1× `longbow` | 2 Food, 1 Wood |
-| Iron Guard | melee | 8 | -4 | 2× `steel_axe` | 2 Food, 2 Metal, 1 Steel |
+| Rat Militia | melee | 3 | -1 | 2× `bronze` | 2 Food |
+| Dead Militia (Zombie Fungus) | melee | 2 | -1 | 1× `bronze` | 1 Food |
+| Supply Badger | supply (ranged) | 3 | +3 | 1× `silver` | 2 Food, 1 Wood |
+| Iron Guard | melee | 8 | -4 | 2× `silver` | 2 Food, 2 Metal, 1 Steel |
 
 ### Buildings
 | Building | Cost | Production / Effect | Upkeep |

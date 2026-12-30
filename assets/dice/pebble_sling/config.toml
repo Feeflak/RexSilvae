@@ -1,6 +1,0 @@
-[Required]
-name = "Pebble Sling"
-color = "#7f8c8d"
-category = "ranged"
-faces = [0, 0, 1, 0, 1, 1]
-description = "Cheap, plentiful, mildly annoying."

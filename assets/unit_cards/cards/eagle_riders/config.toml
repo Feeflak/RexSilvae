@@ -1,6 +1,6 @@
 [Required]
 title = "Eagle Riders"
-description = "Ranged · 6 HP · supply -4 · 1× Owl Talon, 3× Longbow Volley"
+description = "Ranged · 6 HP · supply -4 · 4× Silver Wheel"
 tier = 4
 ilustration = "./ilustration.png"
 accent = "#1a5276"
@@ -13,8 +13,8 @@ faction = ""
 [Stats]
 hp = 6
 supply = -4
-melee_dice = { owl_talon = 1 }
-ranged_dice = { longbow = 3 }
+melee_dice = { silver = 1 }
+ranged_dice = { silver = 3 }
 
 [Recruit]
 food = 3

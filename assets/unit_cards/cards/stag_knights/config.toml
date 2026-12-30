@@ -1,6 +1,6 @@
 [Required]
 title = "Stag Knights"
-description = "Melee · 9 HP · supply -4 · 3× Antler Charge"
+description = "Melee · 9 HP · supply -4 · 3× Silver Wheel"
 tier = 3
 ilustration = "./ilustration.png"
 accent = "#5d4037"
@@ -13,7 +13,7 @@ faction = ""
 [Stats]
 hp = 9
 supply = -4
-melee_dice = { antler_charge = 3 }
+melee_dice = { silver = 3 }
 ranged_dice = {  }
 
 [Recruit]

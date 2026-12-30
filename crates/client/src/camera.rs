@@ -199,7 +199,7 @@ impl Plugin for CameraPlugin {
         app.init_resource::<CamRig>()
             .init_resource::<DragGuard>()
             .add_systems(Startup, setup_camera)
-            .add_systems(Update, (track_aspect, nav_actions, follow_phase, camera_input, animate_camera).chain())
+            .add_systems(Update, (track_aspect, nav_actions, follow_phase, camera_input, animate_camera.run_if(in_state(Screen::Game))).chain())
             .add_systems(Update, idle_orbit.run_if(not(in_state(Screen::Game))));
     }
 }
@@ -384,11 +384,14 @@ fn animate_camera(time: Res<Time>, mut rig: ResMut<CamRig>, mut cam: Query<&mut 
     *tf = Transform::from_translation(pos).looking_at(look, Vec3::Y);
 }
 
-fn idle_orbit(time: Res<Time>, mut rig: ResMut<CamRig>) {
+fn idle_orbit(time: Res<Time>, mut rig: ResMut<CamRig>, mut cam: Query<&mut Transform, With<MainCamera>>) {
     let a = time.elapsed_secs() * 0.05;
     rig.view = View::Overview;
     rig.t = 1.0;
     rig.current = (Vec3::new(a.sin() * 34.0, 24.0, a.cos() * 34.0), Vec3::ZERO);
+    if let Ok(mut tf) = cam.single_mut() {
+        *tf = Transform::from_translation(rig.current.0).looking_at(rig.current.1, Vec3::Y);
+    }
 }
 
 #[cfg(test)]

@@ -348,7 +348,7 @@ fn setup_table(
         (View::Deck, "Deck", station_pos(View::Deck) + Vec3::new(0.0, 1.0, -5.2)),
         (View::Army, "Armies", station_pos(View::Army) + Vec3::new(0.0, 1.0, -10.5)),
         (View::Market, "Market", station_pos(View::Market) + Vec3::new(0.0, 1.0, -4.6)),
-        (View::Codex, "Dice Codex", station_pos(View::Codex) + Vec3::new(0.0, 2.0, 0.0)),
+        (View::Codex, "Wheel Codex", station_pos(View::Codex) + Vec3::new(0.0, 2.0, 0.0)),
         (View::Map, "Map", Vec3::new(0.0, 0.5, -8.8)),
     ] {
         commands.spawn((

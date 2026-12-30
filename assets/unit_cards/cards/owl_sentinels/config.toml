@@ -1,6 +1,6 @@
 [Required]
 title = "Owl Sentinels"
-description = "Ranged · 3 HP · supply -2 · 2× Owl Talon"
+description = "Ranged · 3 HP · supply -2 · 2× Silver Wheel"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#2c3e50"
@@ -14,7 +14,7 @@ faction = ""
 hp = 3
 supply = -2
 melee_dice = {  }
-ranged_dice = { owl_talon = 2 }
+ranged_dice = { silver = 2 }
 
 [Recruit]
 food = 2

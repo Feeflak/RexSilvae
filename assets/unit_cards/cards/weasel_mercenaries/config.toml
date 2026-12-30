@@ -1,6 +1,6 @@
 [Required]
 title = "Weasel Mercenaries"
-description = "Melee · 5 HP · supply -2 · 3× Rat Bite"
+description = "Melee · 5 HP · supply -2 · 2× Silver Wheel"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#a04000"
@@ -13,7 +13,7 @@ faction = "raccoons"
 [Stats]
 hp = 5
 supply = -2
-melee_dice = { rat_bite = 3 }
+melee_dice = { silver = 2 }
 ranged_dice = {  }
 
 [Recruit]

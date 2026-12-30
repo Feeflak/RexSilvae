@@ -1,0 +1,5 @@
+[Required]
+name = "Bronze Wheel"
+color = "#a5622d"
+faces = [0, 0, 0, 1, 1, 1]
+description = "Weak: half the wheel misses."

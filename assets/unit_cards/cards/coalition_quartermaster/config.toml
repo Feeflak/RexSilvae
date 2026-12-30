@@ -1,6 +1,6 @@
 [Required]
 title = "Coalition Quartermaster"
-description = "Supply · 4 HP · supply +5 · 1× Pebble Sling"
+description = "Supply · 4 HP · supply +5 · 1× Bronze Wheel"
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#b03a2e"
@@ -14,7 +14,7 @@ faction = "neutral"
 hp = 4
 supply = 5
 melee_dice = {  }
-ranged_dice = { pebble_sling = 1 }
+ranged_dice = { bronze = 1 }
 
 [Recruit]
 food = 2

@@ -1,6 +1,6 @@
 [Required]
 title = "Sparrow Slingers"
-description = "Ranged · 2 HP · supply -1 · 3× Pebble Sling"
+description = "Ranged · 2 HP · supply -1 · 3× Bronze Wheel"
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#85929e"
@@ -14,7 +14,7 @@ faction = ""
 hp = 2
 supply = -1
 melee_dice = {  }
-ranged_dice = { pebble_sling = 3 }
+ranged_dice = { bronze = 3 }
 
 [Recruit]
 food = 2

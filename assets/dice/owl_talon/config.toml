@@ -1,6 +1,0 @@
-[Required]
-name = "Owl Talon"
-color = "#34495e"
-category = "ranged"
-faces = [0, 2, 0, 2, 0, 1]
-description = "Silent dives from above: all or nothing."

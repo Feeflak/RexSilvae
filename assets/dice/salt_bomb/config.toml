@@ -1,6 +1,0 @@
-[Required]
-name = "Salt Bomb"
-color = "#d5dbdb"
-category = "ranged"
-faces = [0, 0, 2, 0, 2, 1]
-description = "Raccoon alchemy: it stings in every wound."

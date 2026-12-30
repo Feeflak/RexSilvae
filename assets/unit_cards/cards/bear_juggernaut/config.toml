@@ -1,6 +1,6 @@
 [Required]
 title = "Bear Juggernaut"
-description = "Melee · 14 HP · supply -6 · 3× Steel Axe, 1× Tusk Gore"
+description = "Melee · 14 HP · supply -6 · 3× Gold Wheel"
 tier = 4
 ilustration = "./ilustration.png"
 accent = "#3e2723"
@@ -13,7 +13,7 @@ faction = ""
 [Stats]
 hp = 14
 supply = -6
-melee_dice = { steel_axe = 3, tusk_gore = 1 }
+melee_dice = { gold = 3 }
 ranged_dice = {  }
 
 [Recruit]

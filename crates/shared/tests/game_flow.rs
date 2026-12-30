@@ -32,6 +32,14 @@ fn pass_all(state: &mut GameState, assets: &AssetPack) {
 }
 
 /// Drive combat to completion with a per-army strategy policy; hits auto-assigned.
+/// Spin every wheel of the pending strike.
+fn spin_all(state: &mut GameState) {
+    let p = state.combat.as_ref().unwrap().duel.as_ref().unwrap().pending.clone().unwrap();
+    for i in 0..p.dice.len() {
+        state.spin_wheel(p.by_player, i).unwrap();
+    }
+}
+
 fn run_combat(state: &mut GameState, assets: &AssetPack, policy: impl Fn(&GameState, u64, Side) -> Strategy) {
     let mut guard = 0;
     while state.phase == Phase::Combat {
@@ -53,6 +61,7 @@ fn run_combat(state: &mut GameState, assets: &AssetPack, policy: impl Fn(&GameSt
                 let p = duel.pending.clone().unwrap();
                 let target = state.army(p.target).unwrap().clone();
                 let a = auto_assign(&target, &p, assets);
+                spin_all(state);
                 state.assign_hits(p.by_player, a, assets).unwrap();
             }
             DuelStep::Strikes => panic!("engine stalled in Strikes"),
@@ -222,6 +231,7 @@ fn attack_vs_defense_retaliates_and_ambush_suppresses_it() {
             assert!(guard < 10);
             let p = s.combat.as_ref().unwrap().duel.as_ref().unwrap().pending.clone().unwrap();
             let t = s.army(p.target).unwrap().clone();
+            spin_all(&mut s);
             s.assign_hits(p.by_player, auto_assign(&t, &p, &a), &a).unwrap();
         }
         let hist = &s.combat.as_ref().unwrap().history;
@@ -246,6 +256,7 @@ fn melee_cannot_reach_ranged_behind_melee() {
         guard += 1;
         assert!(guard < 20);
         let target = s.army(p.target).unwrap().clone();
+        spin_all(&mut s);
         if p.target == defender && p.melee > 0 && !p.exposed {
             let ranged_idx = target.units.iter().position(|u| u.config_id == "sparrow_slingers").unwrap();
             let bad = HitAssignment { melee: vec![UnitHit { unit_index: ranged_idx, damage: 1 }], ranged: vec![] };
@@ -453,6 +464,9 @@ fn a_lethal_strike_waits_for_the_player() {
     // Confirming it records the loss.
     let p = s.combat.as_ref().unwrap().duel.as_ref().unwrap().pending.clone().unwrap();
     let hits = auto_assign(s.army(defender).unwrap(), &p, &a);
+    assert!(s.assign_hits(p.by_player, hits.clone(), &a).is_err(), "wheels not spun yet");
+    assert!(s.spin_wheel(1 - p.by_player, 0).is_err(), "only the attacker spins");
+    spin_all(&mut s);
     s.assign_hits(p.by_player, hits, &a).unwrap();
     let l = s.battle_losses.iter().find(|l| l.army == defender).unwrap();
     assert!(l.wiped_out && l.lost == ["rat_militia"], "{l:?}");

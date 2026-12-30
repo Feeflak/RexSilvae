@@ -1,6 +1,6 @@
 [Required]
 title = "Coalition Crossbow"
-description = "Ranged · 3 HP · supply -1 · 2× Longbow Volley"
+description = "Ranged · 3 HP · supply -1 · 2× Silver Wheel"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#922b21"
@@ -14,7 +14,7 @@ faction = "neutral"
 hp = 3
 supply = -1
 melee_dice = {  }
-ranged_dice = { longbow = 2 }
+ranged_dice = { silver = 2 }
 
 [Recruit]
 food = 3

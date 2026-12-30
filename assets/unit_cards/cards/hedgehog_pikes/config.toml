@@ -1,6 +1,6 @@
 [Required]
 title = "Hedgehog Pikeline"
-description = "Melee · 5 HP · supply -1 · 2× Militia Club"
+description = "Melee · 5 HP · supply -1 · 2× Bronze Wheel"
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#a0522d"
@@ -13,7 +13,7 @@ faction = ""
 [Stats]
 hp = 5
 supply = -1
-melee_dice = { militia_club = 2 }
+melee_dice = { bronze = 2 }
 ranged_dice = {  }
 
 [Recruit]

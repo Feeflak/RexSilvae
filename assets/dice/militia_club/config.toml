@@ -1,6 +1,0 @@
-[Required]
-name = "Militia Club"
-color = "#d35400"
-category = "melee"
-faces = [0, 0, 1, 1, 2, 0]
-description = "A stick with ambition."

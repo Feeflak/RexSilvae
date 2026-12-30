@@ -1,6 +1,6 @@
 [Required]
 title = "Rat Militia"
-description = "Melee · 3 HP · supply -1 · 2× Rat Bite"
+description = "Melee · 3 HP · supply -1 · 2× Bronze Wheel"
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#8d6e63"
@@ -13,7 +13,7 @@ faction = ""
 [Stats]
 hp = 3
 supply = -1
-melee_dice = { rat_bite = 2 }
+melee_dice = { bronze = 2 }
 ranged_dice = {  }
 
 [Recruit]

@@ -1,6 +1,6 @@
 [Required]
 title = "Mole Miners"
-description = "Melee · 4 HP · supply -1 · 1× Burrow Mace"
+description = "Melee · 4 HP · supply -1 · 1× Silver Wheel"
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#7e5109"
@@ -13,7 +13,7 @@ faction = "mole_guild"
 [Stats]
 hp = 4
 supply = -1
-melee_dice = { burrow_mace = 1 }
+melee_dice = { silver = 1 }
 ranged_dice = {  }
 
 [Recruit]

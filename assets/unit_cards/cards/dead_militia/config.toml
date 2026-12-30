@@ -1,6 +1,6 @@
 [Required]
 title = "Dead Militia"
-description = "Melee · 2 HP · supply -1 · 1× Rot Touch"
+description = "Melee · 2 HP · supply -1 · 1× Bronze Wheel"
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#566573"
@@ -13,7 +13,7 @@ faction = "zombie_fungus"
 [Stats]
 hp = 2
 supply = -1
-melee_dice = { rot_touch = 1 }
+melee_dice = { bronze = 1 }
 ranged_dice = {  }
 
 [Recruit]

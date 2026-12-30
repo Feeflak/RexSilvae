@@ -475,6 +475,7 @@ impl Server {
                     ClientMessage::RetractTurn => state.retract_turn(player),
                     ClientMessage::ChooseEventOption(i) => state.choose_event_option(player, i, &assets),
                     ClientMessage::SubmitStrategy { army_id, strategy } => state.submit_strategy(player, army_id, strategy, &assets),
+                    ClientMessage::SpinWheel(i) => state.spin_wheel(player, i),
                     ClientMessage::AssignHits(h) => state.assign_hits(player, h, &assets),
                     _ => Ok(()),
                 },

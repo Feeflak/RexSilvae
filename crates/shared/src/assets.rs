@@ -613,16 +613,10 @@ pub struct DiceConfig {
 pub struct DiceRequired {
     pub name: String,
     pub color: String,
-    #[serde(default = "default_category")]
-    pub category: String,
     #[serde(default)]
     pub faces: Vec<i32>,
     #[serde(default)]
     pub description: String,
-}
-
-fn default_category() -> String {
-    "melee".into()
 }
 
 impl DiceConfig {

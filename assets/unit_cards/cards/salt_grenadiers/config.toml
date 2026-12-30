@@ -1,6 +1,6 @@
 [Required]
 title = "Raccoon Salt Grenadiers"
-description = "Ranged · 3 HP · supply -1 · 2× Salt Bomb"
+description = "Ranged · 3 HP · supply -1 · 2× Silver Wheel"
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#bdc3c7"
@@ -14,7 +14,7 @@ faction = "raccoons"
 hp = 3
 supply = -1
 melee_dice = {  }
-ranged_dice = { salt_bomb = 2 }
+ranged_dice = { silver = 2 }
 
 [Recruit]
 salt = 5

@@ -1,0 +1,5 @@
+[Required]
+name = "Gold Wheel"
+color = "#b8890f"
+faces = [0, 1, 1, 2, 2, 3]
+description = "Deadly: rarely misses, can hit three times."

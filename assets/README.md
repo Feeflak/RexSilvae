@@ -9,7 +9,7 @@ Everything the game reads at runtime lives here. Add a folder with a
 | `factions/<id>/` | palace production, start tile, starting deck & army, hooks |
 | `tiles/tiles/<id>/` | tile pools by ring, nodes, neutral garrisons, top texture |
 | `tiles/nodes/<id>/` | resource nodes (`kind`, `shape`, production, optional `models/*.glb`) |
-| `dice/<id>/` | named dice: color + faces (0/1/2 stars) |
+| `dice/<id>/` | attack wheels: color + 6 fields (0-3 stars) |
 | `unit_cards/cards/<id>/` | units: class, HP, supply, dice, recruit cost |
 | `unit_cards/neutral_armies/<id>/` | neutral stacks; `coalition` has `[Scaling]` |
 | `building_cards/cards/<id>/` | buildings: build cost, production, upkeep, node bonus |

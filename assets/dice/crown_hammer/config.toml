@@ -1,6 +1,0 @@
-[Required]
-name = "Crown Hammer"
-color = "#d4ac0d"
-category = "melee"
-faces = [1, 2, 1, 2, 1, 2]
-description = "The Coalition's lion-forged warhammers never miss."

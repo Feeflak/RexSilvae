@@ -1,4 +1,4 @@
-//! Card, unit-chip, die and army-plate widgets (bevy_ui).
+//! Card, unit-chip, wheel-chip and army-plate widgets (bevy_ui).
 
 use bevy::prelude::*;
 use rexsilvae_shared::assets::AssetPack;
@@ -223,16 +223,17 @@ fn unit_stats(c: &mut ChildSpawnerCommands, fonts: &Fonts, icons: &Icons, assets
             }
             v.spawn(bold(fonts, format!("{:+}", u.stats.supply), 14.0 * s, Color::srgb(0.8, 0.65, 1.0)));
         });
-        for (die, n) in u.stats.melee_dice.iter().chain(u.stats.ranged_dice.iter()) {
-            die_chip(r, fonts, assets, die, *n, 18.0 * s);
+        for (map, melee) in [(&u.stats.melee_dice, true), (&u.stats.ranged_dice, false)] {
+            for (die, n) in map {
+                die_chip(r, fonts, assets, die, *n, melee, 18.0 * s);
+            }
         }
     });
 }
 
-/// A small colored die square with a count.
-pub fn die_chip(parent: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, die: &str, n: i32, size: f32) {
+/// A small chip in the wheel's colour with a count: square melee, round ranged.
+pub fn die_chip(parent: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, die: &str, n: i32, melee: bool, size: f32) {
     let color = assets.dice.get(die).map(|d| hex_color(&d.required.color)).unwrap_or(MUTED);
-    let melee = assets.dice.get(die).is_none_or(|d| d.required.category != "ranged");
     parent
         .spawn((
             Node {
@@ -250,24 +251,6 @@ pub fn die_chip(parent: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &Asset
         ))
         .with_children(|d| {
             d.spawn(bold(fonts, format!("{n}×"), size * 0.62, Color::WHITE));
-        });
-}
-
-/// One die face showing 0/1/2 stars.
-pub fn die_face(parent: &mut ChildSpawnerCommands, fonts: &Fonts, color: Color, stars: i32, size: f32) {
-    parent
-        .spawn((
-            Node { width: px(size), height: px(size), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(size * 0.18)), ..default() },
-            BackgroundColor(color),
-            BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.7)),
-            BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.5), px(0), px(2), px(0), px(4)),
-        ))
-        .with_children(|d| {
-            let label = match stars {
-                0 => "·".to_string(),
-                n => "★".repeat(n as usize),
-            };
-            d.spawn(bold(fonts, label, size * if stars >= 2 { 0.36 } else { 0.5 }, Color::WHITE));
         });
 }
 
@@ -516,8 +499,10 @@ fn unit_chip(r: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, u:
         if !compact {
             if let Some(cfg) = cfg {
                 c.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(2), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|d| {
-                    for (die, n) in cfg.stats.melee_dice.iter().chain(cfg.stats.ranged_dice.iter()) {
-                        die_chip(d, fonts, assets, die, *n, 11.0);
+                    for (map, melee) in [(&cfg.stats.melee_dice, true), (&cfg.stats.ranged_dice, false)] {
+                        for (die, n) in map {
+                            die_chip(d, fonts, assets, die, *n, melee, 11.0);
+                        }
                     }
                 });
             }

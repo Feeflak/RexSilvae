@@ -1,6 +1,0 @@
-[Required]
-name = "Rat Bite"
-color = "#c0392b"
-category = "melee"
-faces = [0, 1, 0, 1, 0, 2]
-description = "Nasty little teeth. Often misses, sometimes draws blood twice."
