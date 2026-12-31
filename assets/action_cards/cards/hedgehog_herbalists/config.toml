@@ -6,7 +6,7 @@ ilustration = "./ilustration.png"
 accent = "#2e86c1"
 view = "army"
 flavor = "Rub some moss on it."
-market = true
+market = false
 copies = 1
 faction = ""
 

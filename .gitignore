@@ -1,3 +1,4 @@
 web/pkg/
 data/
 target/
+dist/

@@ -24,6 +24,9 @@ Server environment: `REX_PORT` (default 7979), `REX_BIND`, `REX_ASSETS`,
 cargo run -p rexsilvae-client -- --server 127.0.0.1:7979 --name You [--lobby CODE]
 ```
 
+Windows build (cross-compiled from Linux with Nix): `tools/build_windows.sh`
+writes `dist/RexSilvae-windows.zip`. Unzip it and run `rexsilvae-client.exe`.
+
 ## Layout
 
 - `crates/shared` — asset schemas, rules engine, combat, protocol (`cargo test -p rexsilvae-shared`)

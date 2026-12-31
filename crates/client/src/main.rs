@@ -5,6 +5,9 @@
 //! With --server and --name given the client connects immediately; otherwise a
 //! connect screen asks for them. Env: REX_SERVER, REX_ASSETS.
 
+// No console window next to the game in Windows release builds.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod autopilot;
 mod board;
 mod camera;
