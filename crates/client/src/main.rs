@@ -16,6 +16,7 @@ mod hud;
 mod net;
 mod panels;
 mod play;
+mod prefs;
 mod stations;
 mod theme;
 mod wheel;
@@ -64,6 +65,7 @@ pub enum UiAction {
     ToggleLog,
     ToggleSettings,
     AnimSpeed(i32),
+    HandHeight(i32),
     // Combat
     StrategyPick { army: u64, kind: combat_ui::StratKind },
     SpinWheel,

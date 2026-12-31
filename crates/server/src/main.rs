@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use rexsilvae_shared::assets::AssetPack;
@@ -22,6 +23,11 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
 type WsSender = mpsc::UnboundedSender<ServerMessage>;
+
+/// How often each client is pinged, and how long it may stay silent before its
+/// seat is freed (sleeping laptops and lost wifi never close the socket).
+const PING_EVERY: Duration = Duration::from_secs(5);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 
 struct Lobby {
     code: String,
@@ -203,14 +209,13 @@ async fn handle_connection(stream: TcpStream, tx: mpsc::UnboundedSender<Event>) 
                 return Ok(());
             }
         };
-        let tx_reader = tx.clone();
-        let code_reader = code.clone();
-        let reader = tokio::spawn(async move {
-            while let Some(Ok(msg)) = source.next().await {
+        let reader = async {
+            // Pongs count as traffic, so a healthy idle client never times out.
+            while let Ok(Some(Ok(msg))) = tokio::time::timeout(IDLE_TIMEOUT, source.next()).await {
                 match msg {
                     Message::Text(text) => match serde_json::from_str::<ClientMessage>(&text) {
                         Ok(msg) => {
-                            if tx_reader.send(Event::WsMsg { lobby: code_reader.clone(), conn, msg }).is_err() {
+                            if tx.send(Event::WsMsg { lobby: code.clone(), conn, msg }).is_err() {
                                 break;
                             }
                         }
@@ -220,14 +225,28 @@ async fn handle_connection(stream: TcpStream, tx: mpsc::UnboundedSender<Event>) 
                     _ => {}
                 }
             }
-            let _ = tx_reader.send(Event::WsClose { lobby: code_reader, conn });
-        });
-        while let Some(msg) = out_rx.recv().await {
-            if sink.send(Message::Text(msg.to_json()?.into())).await.is_err() {
-                break;
+        };
+        let writer = async {
+            let mut ping = tokio::time::interval(PING_EVERY);
+            loop {
+                let msg = tokio::select! {
+                    msg = out_rx.recv() => match msg.map(|m| m.to_json()) {
+                        Some(Ok(json)) => Message::Text(json.into()),
+                        _ => break,
+                    },
+                    _ = ping.tick() => Message::Ping(Default::default()),
+                };
+                if sink.send(msg).await.is_err() {
+                    break;
+                }
             }
+        };
+        // Whichever side fails first, the seat must be released.
+        tokio::select! {
+            _ = reader => {}
+            _ = writer => {}
         }
-        reader.abort();
+        tx.send(Event::WsClose { lobby: code, conn })?;
         return Ok(());
     }
 

@@ -19,6 +19,16 @@ pub struct Net {
     pub connected: bool,
 }
 
+/// Leaving replaces the `Net` resource; the socket must not outlive it, or the
+/// server keeps the seat occupied.
+impl Drop for Net {
+    fn drop(&mut self) {
+        if self.tx.is_some() {
+            backend::close();
+        }
+    }
+}
+
 impl Net {
     pub fn connect(&mut self, server: &str, lobby: &str, name: &str) {
         let (out_tx, out_rx) = channel::<ClientMessage>();
@@ -80,6 +90,9 @@ mod backend {
     use super::NetEvent;
 
     pub fn flush() {}
+
+    /// Dropping the outgoing channel makes the thread close the socket.
+    pub fn close() {}
 
     pub fn start(url: String, out_rx: Receiver<ClientMessage>, in_tx: Sender<NetEvent>) {
         std::thread::spawn(move || run(url, out_rx, in_tx));
@@ -205,11 +218,21 @@ mod backend {
         ws.set_onmessage(Some(on_msg.as_ref().unchecked_ref()));
         ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
         ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
+        close();
         CONN.with(|c| {
-            if let Some(old) = c.borrow_mut().take() {
-                let _ = old.ws.close();
-            }
             *c.borrow_mut() = Some(Conn { ws, out_rx, _handlers: vec![Box::new(on_msg), Box::new(on_close), Box::new(on_open)] });
+        });
+    }
+
+    pub fn close() {
+        CONN.with(|c| {
+            if let Some(conn) = c.borrow_mut().take() {
+                // Unhook first: the handlers are freed together with `conn`.
+                conn.ws.set_onmessage(None);
+                conn.ws.set_onclose(None);
+                conn.ws.set_onopen(None);
+                let _ = conn.ws.close();
+            }
         });
     }
 

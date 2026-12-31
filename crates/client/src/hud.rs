@@ -13,6 +13,7 @@ use crate::camera::MainCamera;
 use crate::card3d::{Card3d, CardAssets, CardKey, CardTextures, GlowState, Spawn3d};
 use crate::cards::Ctx;
 use crate::play::{Play, Step, compute_step, step_hint};
+use crate::prefs;
 use crate::theme::*;
 use crate::{Client, Screen, Toast, UiAction, UiVersion, View};
 
@@ -37,7 +38,7 @@ impl Plugin for HudPlugin {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct HudState {
     pub show_log: bool,
     pub show_settings: bool,
@@ -45,7 +46,28 @@ pub struct HudState {
     deal: f32,
     deal_return: Option<View>,
     pub anim_speed_override: Option<f32>,
+    /// Player's offset of the hand from the bottom edge, in `HAND_STEP`s.
+    hand_height: i32,
 }
+
+impl Default for HudState {
+    fn default() -> Self {
+        let hand_height = prefs::load(HAND_PREF).and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(0);
+        Self {
+            show_log: false,
+            show_settings: false,
+            deal: 0.0,
+            deal_return: None,
+            anim_speed_override: None,
+            hand_height: hand_height.clamp(*HAND_RANGE.start(), *HAND_RANGE.end()),
+        }
+    }
+}
+
+const HAND_PREF: &str = "hand_height";
+/// World units per step of the card height setting.
+const HAND_STEP: f32 = 0.05;
+const HAND_RANGE: std::ops::RangeInclusive<i32> = -4..=12;
 
 #[derive(Component)]
 struct HudRoot;
@@ -213,6 +235,11 @@ fn hud_actions(mut actions: MessageReader<UiAction>, mut hud: ResMut<HudState>, 
                 rig.anim_speed = next;
                 ui.0 += 1;
             }
+            UiAction::HandHeight(d) => {
+                hud.hand_height = (hud.hand_height + d).clamp(*HAND_RANGE.start(), *HAND_RANGE.end());
+                prefs::save(HAND_PREF, &hud.hand_height.to_string());
+                ui.0 += 1;
+            }
             _ => {}
         }
     }
@@ -284,7 +311,7 @@ fn build_hud(
                 log_panel(root, &mut ctx, view);
             }
             if hud.show_settings {
-                settings_panel(root, &mut ctx, rig.anim_speed);
+                settings_panel(root, &mut ctx, rig.anim_speed, hud.hand_height);
             }
             if let Some(c) = play.inspect_tile.filter(|_| rig.view == View::Map && play.sel.is_none()) {
                 tile_inspector(root, &mut ctx, view, c);
@@ -431,7 +458,7 @@ fn action_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, p
     });
 }
 
-fn settings_panel(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, anim_speed: f32) {
+fn settings_panel(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, anim_speed: f32, hand_height: i32) {
     let fonts = ctx.fonts;
     root.spawn((
         BlocksCamera,
@@ -447,6 +474,12 @@ fn settings_panel(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, anim_speed: f3
             button(r, fonts, "−", UiAction::AnimSpeed(-1), Color::srgb(0.17, 0.24, 0.19), 12.0);
             r.spawn(bold(fonts, format!("{anim_speed:.1}×"), 13.0, INK));
             button(r, fonts, "+", UiAction::AnimSpeed(1), Color::srgb(0.17, 0.24, 0.19), 12.0);
+        });
+        p.spawn(Node { column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+            r.spawn((txt(fonts, "Card height", 13.0, INK), Node { flex_grow: 1.0, ..default() }));
+            button(r, fonts, "−", UiAction::HandHeight(-1), Color::srgb(0.17, 0.24, 0.19), 12.0);
+            r.spawn(bold(fonts, format!("{hand_height:+}"), 13.0, INK));
+            button(r, fonts, "+", UiAction::HandHeight(1), Color::srgb(0.17, 0.24, 0.19), 12.0);
         });
     });
 }
@@ -685,6 +718,7 @@ fn build_hand(
     client: Res<Client>,
     play: Res<Play>,
     rig: Res<CamRig>,
+    hud: Res<HudState>,
     mut tex: ResMut<CardTextures>,
     mut images: ResMut<Assets<Image>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
@@ -704,7 +738,7 @@ fn build_hand(
         _ => std::f32::consts::FRAC_PI_4,
     };
     // The hand depends on the window shape, so resizing rebuilds it.
-    let sig = format!("{}|{aspect:.3}", hand_sig(view, &play, assets, rig.view));
+    let sig = format!("{}|{aspect:.3}|{}", hand_sig(view, &play, assets, rig.view), hud.hand_height);
     if *built == sig {
         return;
     }
@@ -721,6 +755,7 @@ fn build_hand(
     let picking_cards = matches!(step, Some(Step::Cards(_)));
     let n = view.me.hand.len();
     let hc = &assets.ui.hand;
+    let height = hc.height + hud.hand_height as f32 * HAND_STEP;
     let deal_interval = assets.ui.animation.deal_interval;
     let layout = HandLayout::new(hc, n, view.me.reserved.len(), HAND_DEPTH * (fov / 2.0).tan() * aspect);
     let mut sp = Spawn3d { tex: &mut tex, images: &mut images, mats: &mut mats, meshes: &mut meshes, ca: &ca };
@@ -730,7 +765,7 @@ fn build_hand(
             let face_cam = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
             for (i, card) in view.me.hand.iter().enumerate() {
                 let t = i as f32 - (n as f32 - 1.0) / 2.0;
-                let rest = Transform::from_xyz(layout.centre + t * layout.spacing, hc.height - t.abs().powf(1.6) * layout.drop, -HAND_DEPTH + i as f32 * 0.012)
+                let rest = Transform::from_xyz(layout.centre + t * layout.spacing, height - t.abs().powf(1.6) * layout.drop, -HAND_DEPTH + i as f32 * 0.012)
                     .with_rotation(Quat::from_rotation_z(-(t * layout.fan_degrees).to_radians()) * face_cam)
                     .with_scale(Vec3::splat(hc.card_scale));
                 let cfg = assets.card(&card.config_id);
@@ -757,7 +792,7 @@ fn build_hand(
             }
             // Stored (off-hand) cards, separated on the right.
             for (k, card) in view.me.reserved.iter().enumerate() {
-                let rest = Transform::from_xyz(layout.stored_x + k as f32 * STORED_STEP, hc.height + 0.04, -HAND_DEPTH).with_rotation(face_cam).with_scale(Vec3::splat(hc.stored_card_scale));
+                let rest = Transform::from_xyz(layout.stored_x + k as f32 * STORED_STEP, height + 0.04, -HAND_DEPTH).with_rotation(face_cam).with_scale(Vec3::splat(hc.stored_card_scale));
                 let selected = play.sel.as_ref().is_some_and(|s| s.card_uid == card.uid);
                 let c3 = Card3d { rest, hover_offset: Vec3::new(layout.hover_shift(rest.translation.x, hc.stored_card_scale * hc.stored_hover_scale), hc.hover_lift, HOVER_PULL), hover_scale: hc.stored_hover_scale, glow: if selected { GlowState::Selected } else { GlowState::None }, delay: 0.0, spawn_from: None };
                 let key = CardKey { kind: CardKind::Action, id: card.config_id.clone(), price: false };

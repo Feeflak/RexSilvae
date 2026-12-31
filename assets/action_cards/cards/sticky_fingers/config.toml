@@ -5,8 +5,8 @@ tier = 2
 ilustration = "./ilustration.png"
 accent = "#aeb6bf"
 flavor = "It was just lying there. In your house."
-market = false
-copies = 1
+market = true
+copies = 3
 faction = "raccoons"
 
 [Play]

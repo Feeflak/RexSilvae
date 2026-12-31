@@ -1,0 +1,20 @@
+[Required]
+title = "Gang of racoons"
+description = "Steal 1 <AP> and 3 <salt> from another player."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#aeb6bf"
+flavor = "Yoink!"
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+steal = { ap = 1, salt = 3 }
+
+[Buy]
+salt = 5
+metal = 2

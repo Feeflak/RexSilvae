@@ -2,7 +2,7 @@
 title = "Greedy Raccoons"
 description = "Masked merchants who trade in salt. Few action points, but everything is for sale — including your own hand."
 start_tile = "raccoon_den"
-accent = "#95a5a6"
+accent = "#323f69"
 ilustration = "./ilustration.png"
 
 [Palace]

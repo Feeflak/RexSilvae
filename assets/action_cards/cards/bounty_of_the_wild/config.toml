@@ -1,6 +1,6 @@
 [Required]
 title = "Bounty of the Wild"
-description = "Add 2 random tier-2 cards to your hand."
+description = "Add 3 random tier-2 cards to your hand. Gets <destroyed> after use."
 tier = 3
 ilustration = "./ilustration.png"
 accent = "#8e44ad"
@@ -15,6 +15,7 @@ food = 2
 
 [Effect]
 boosters = { tier = 2, count = 2 }
+destroy_itself = true
 
 [Buy]
 food = 4

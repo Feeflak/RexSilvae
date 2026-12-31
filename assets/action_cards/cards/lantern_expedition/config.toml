@@ -1,6 +1,6 @@
 [Required]
 title = "Lantern Expedition"
-description = "<explore> a face-down tile up to 2 away from your land or armies, then <draw> 1."
+description = "<explore> a face-down tile, then <draw> 2 and gain 1 <ap>."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#2e86c1"
@@ -11,12 +11,12 @@ copies = 1
 faction = ""
 
 [Play]
-ap = 1
 food = 2
 
 [Effect]
-explore = 2
-draw = 1
+explore = 1
+draw = 2
+gain = {ap = 1}
 
 [Buy]
 food = 3
