@@ -154,6 +154,16 @@ pub fn step_hint(step: Step, sel: &Selection, view: &GameView, assets: &AssetPac
     }
 }
 
+/// The view a card opens. Recruits are placed on the map, as when buying units
+/// from the market, whatever the card's config says.
+fn card_view(assets: &AssetPack, config_id: &str) -> Option<View> {
+    let card = assets.card(config_id)?;
+    if card.parsed.effect.recruit.is_some() {
+        return Some(View::Map);
+    }
+    card.required.view.as_deref().and_then(View::from_card)
+}
+
 fn step_view(step: Step, card_view: Option<View>) -> Option<View> {
     match step {
         Step::Market(_) => Some(View::Market),
@@ -233,7 +243,7 @@ fn play_actions(
                     action: PlayAction { card_uid: *uid, ..Default::default() },
                     cards_done: false,
                 });
-                if let Some(v) = cfg.required.view.as_deref().and_then(View::from_card) {
+                if let Some(v) = card_view(assets, &card.config_id) {
                     rig.go(v);
                 }
             }
@@ -361,9 +371,11 @@ fn play_actions(
         // Move the camera to whatever the next step needs.
         if let Some(sel) = &play.sel {
             let step = compute_step(sel, assets, view);
-            let card_view = assets.card(&sel.config_id).and_then(|c| c.required.view.as_deref()).and_then(View::from_card);
+            let card_view = card_view(assets, &sel.config_id);
             if let Some(v) = step_view(step, card_view) {
-                if rig.view != v && !(v == View::Map && rig.view == View::Army && matches!(step, Step::Army { .. })) {
+                // Armies can also be picked in the Army view, except for recruits.
+                let stay = v == View::Map && card_view != Some(View::Map) && rig.view == View::Army && matches!(step, Step::Army { .. });
+                if rig.view != v && !stay {
                     rig.go(v);
                 }
             }

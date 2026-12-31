@@ -396,6 +396,8 @@ fn start_render_jobs(
     root_dir: Res<AssetsRoot>,
     mut art: ResMut<ArtCache>,
     jobs: Query<(), With<RenderJob>>,
+    ui_scale: Res<UiScale>,
+    gfx: Res<crate::gfx::Gfx>,
 ) {
     let (Some(fonts), Some(icons), Some(assets)) = (fonts, icons, client.assets.as_deref()) else { return };
     let budget = 8usize.saturating_sub(jobs.iter().count());
@@ -408,10 +410,13 @@ fn start_render_jobs(
                 Camera2d,
                 Camera { order: -100 - i as isize, clear_color: ClearColorConfig::Custom(Color::NONE), ..default() },
                 RenderTarget::Image(image.clone().into()),
+                if gfx.antialiasing { Msaa::Sample4 } else { Msaa::Off },
             ))
             .id();
         let mut ctx = Ctx { fonts: &fonts, icons: &icons, assets, art: &mut art, server: &server, root: &root_dir };
         let (size, scale) = face_size(&key, card_scale);
+        // The UI scale also applies to these offscreen cameras; cancel it out.
+        let scale = scale / ui_scale.0;
         let root = commands
             .spawn((Node { width: px(size.x * scale), height: px(size.y * scale), ..default() }, UiTargetCamera(cam), BackgroundColor(Color::NONE)))
             .with_children(|r| match &key {

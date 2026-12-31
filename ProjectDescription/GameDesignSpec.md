@@ -90,7 +90,7 @@ At **end of combat** (after all combats of the board round resolve):
 - At round end every army, wherever it stands, gains the sum of the **positive** `supply` values of its living units.
 - A new army starts with enough for two attacks.
 - Strategies spend supply from the army's stock at execution (removed permanently until refill): Defense = 0.5 × army supply cost (rounded up), Attack = 1 ×, Ambush = 1.5 ×, Regroup = 0 + replenishment.
-- **If an army cannot pay the supply cost of its chosen strategy, it is forced to Regroup** for that combat round.
+- **If an army cannot pay the supply cost of its chosen strategy, it cannot choose that strategy**; the player picks another (Regroup and Retreat are free).
 - `supply_cost` of an army = sum of the **negative** `supply` values of its living units.
 
 ---
@@ -364,7 +364,7 @@ At the beginning of **each combat round**, both sides of the 1v1 secretly select
 | **Regroup** | 0 | Gains the army's supply income once more, up to `max_stock` (neutrals recover at least one attack); **cannot attack or retaliate**; enemy melee may hit your ranged units this combat round. |
 | **Retreat** | 0 | Declared during strategy selection; army leaves to an adjacent friendly/neutral tile before strikes, forfeiting control. |
 
-**Insufficient supply:** if an army cannot pay its chosen strategy's cost, it is **forced to Regroup** for that combat round (telegraphed to the opponent because no supplies were spent).
+**Insufficient supply:** if an army cannot pay its chosen strategy's cost, that order is refused and the player chooses another card (nothing is chosen automatically).
 
 **Activation order:** armies act in **tile-entry order, with armies that were already on the tile before the combat began acting first**. Each army executes its revealed strategy **once per combat round**:
 1. Retreats execute first (they are declared during strategy selection).

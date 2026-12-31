@@ -7,7 +7,7 @@ accent = "#3e2723"
 class = "melee"
 flavor = "A siege engine with opinions about honey."
 market = true
-copies = 1
+copies = 3
 faction = ""
 
 [Stats]

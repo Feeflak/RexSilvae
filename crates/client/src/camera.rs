@@ -292,6 +292,7 @@ fn camera_input(
     screen: Res<State<Screen>>,
     hovered_ui: Query<&bevy::picking::hover::Hovered, With<crate::hud::BlocksCamera>>,
     mut ui: ResMut<UiVersion>,
+    ui_scale: Res<UiScale>,
 ) {
     if *screen.get() != Screen::Game {
         return;
@@ -312,7 +313,7 @@ fn camera_input(
     if ts.len() == 2 {
         let d = ts[0].position().distance(ts[1].position());
         if let Some(prev) = *pinch {
-            zoom += (d - prev) / 60.0;
+            zoom += (d - prev) / ui_scale.0 / 60.0;
         }
         *pinch = Some(d);
     } else {
@@ -343,7 +344,7 @@ fn camera_input(
             if buttons.pressed(MouseButton::Left) && !over_ui {
                 delta = motion.delta;
             } else if ts.len() == 1 {
-                delta = ts[0].delta();
+                delta = ts[0].delta() / ui_scale.0;
             }
             if delta != Vec2::ZERO {
                 *press_travel += delta.length();

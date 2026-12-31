@@ -163,6 +163,21 @@ fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net
         match a {
             UiAction::StrategyPick { army, kind } => {
                 draft.picking = None;
+                // Refuse before asking for a target; the server checks too.
+                let probe = match kind {
+                    StratKind::Attack => Some(Strategy::Attack { target: 0 }),
+                    StratKind::Ambush => Some(Strategy::Ambush { target: 0 }),
+                    StratKind::Defense => Some(Strategy::Defense),
+                    StratKind::Regroup | StratKind::Retreat => None,
+                };
+                if let (Some(s), Some(army)) = (probe, find_army(view, *army)) {
+                    let cost = s.supply_cost(army_supply_cost(army, assets));
+                    if army.supply_stock < cost {
+                        toasts.write(Toast::invalid(format!("not enough supply ({}/{cost}) — choose Regroup or Retreat", army.supply_stock)));
+                        draft.version += 1;
+                        continue;
+                    }
+                }
                 let strike = |target| if *kind == StratKind::Attack { Strategy::Attack { target } } else { Strategy::Ambush { target } };
                 match kind {
                     StratKind::Defense => send_strategy(&net, *army, Strategy::Defense),
@@ -306,7 +321,7 @@ fn column(view: &GameView, c: &CombatView) -> (Vec<u64>, Vec<u64>) {
     (duel, waiting)
 }
 
-fn order_face(view: &GameView, assets: &AssetPack, army: &Army, strategy: Strategy, forced: bool) -> OrderFace {
+fn order_face(view: &GameView, assets: &AssetPack, army: &Army, strategy: Strategy) -> OrderFace {
     let kind = match strategy {
         Strategy::Attack { .. } => StratKind::Attack,
         Strategy::Ambush { .. } => StratKind::Ambush,
@@ -324,7 +339,7 @@ fn order_face(view: &GameView, assets: &AssetPack, army: &Army, strategy: Strate
         cost: matches!(kind, StratKind::Attack | StratKind::Ambush | StratKind::Defense).then_some(cost),
         gain: if kind == StratKind::Regroup { army_supply_income(army, assets) } else { 0 },
         target,
-        note: if forced { "Not enough supply: forced to regroup." } else { "" },
+        note: "",
     }
 }
 
@@ -449,7 +464,7 @@ fn build_battle(
                 card.spawn_from = Some(at + Vec3::new(0.0, 3.0, 5.0));
                 card.rest.translation = at;
             }
-            let face = order.strategy.map(|s| order_face(view, assets, army, s, order.forced_regroup));
+            let face = order.strategy.map(|s| order_face(view, assets, army, s));
             sp.order(root, face, card, order.acted && !active, ());
         }
     });
@@ -477,9 +492,9 @@ fn build_battle(
                     StratKind::Retreat => Strategy::Retreat { to: c.tile },
                 };
                 let short = strategy.supply_cost(army_supply_cost(army, assets)) > army.supply_stock;
-                let mut face = order_face(view, assets, army, strategy, false);
+                let mut face = order_face(view, assets, army, strategy);
                 if short {
-                    face.note = "Not enough supply: you would regroup.";
+                    face.note = "Not enough supply.";
                 } else if kind == StratKind::Retreat && !can_retreat {
                     face.note = "No safe tile next to this battle.";
                 }

@@ -1,5 +1,5 @@
 [Required]
-title = "Beaver Lumber Corps"
+title = "Beaver Lumber"
 description = "Supply · 5 HP · supply +2 · 1× Bronze Wheel"
 tier = 2
 ilustration = "./ilustration.png"
@@ -7,7 +7,7 @@ accent = "#6e2c00"
 class = "supply"
 flavor = "Builds palisades, bridges and morale."
 market = true
-copies = 1
+copies = 3
 faction = ""
 
 [Stats]

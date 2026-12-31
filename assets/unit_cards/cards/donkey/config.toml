@@ -1,0 +1,20 @@
+[Required]
+title = "Donkey"
+description = "Supply · 3 HP · supply +3"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#6e2c00"
+class = "supply"
+flavor = "."
+market = true
+copies = 5
+faction = ""
+
+[Stats]
+hp = 3
+supply = 3
+melee_dice = { }
+ranged_dice = {  }
+
+[Recruit]
+food = 2

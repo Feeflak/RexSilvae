@@ -7,7 +7,7 @@ accent = "#bdc3c7"
 class = "ranged"
 flavor = "Salt in the wound, delivered by hand."
 market = true
-copies = 2
+copies = 4
 faction = "raccoons"
 
 [Stats]

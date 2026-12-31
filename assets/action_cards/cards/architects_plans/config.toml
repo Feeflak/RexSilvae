@@ -17,4 +17,5 @@ ap = 1
 buy_from_market = { kind = "building", discount = { wood = 2 } }
 
 [Buy]
-wood = 6
+salt = 2 
+metal = 2 

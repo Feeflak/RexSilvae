@@ -6,8 +6,8 @@ ilustration = "./ilustration.png"
 accent = "#b03a2e"
 class = "supply"
 flavor = "Counts every biscuit twice."
-market = false
-copies = 1
+market = true
+copies = 3
 faction = "neutral"
 
 [Stats]
@@ -17,4 +17,5 @@ melee_dice = {  }
 ranged_dice = { bronze = 1 }
 
 [Recruit]
-food = 2
+food = 5
+salt = 2

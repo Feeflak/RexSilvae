@@ -14,6 +14,7 @@ use rexsilvae_shared::assets::AssetPack;
 use rexsilvae_shared::types::{Army, HexCoord, Side, Tile, TileState};
 
 use crate::camera::{CamRig, MainCamera, station_pos, world};
+use crate::gfx::Gfx;
 use crate::stations::market_mat;
 use crate::theme::*;
 use crate::{Client, Screen, UiAction, View};
@@ -72,6 +73,11 @@ pub struct BoardMeshes {
     cube: Handle<Mesh>,
     ball: Handle<Mesh>,
     rock: Handle<Mesh>,
+    /// Flat markers for the low-detail map: a few triangles each.
+    triangle: Handle<Mesh>,
+    square: Handle<Mesh>,
+    disc: Handle<Mesh>,
+    flat_reverse_mat: Handle<StandardMaterial>,
 }
 
 #[derive(Component)]
@@ -125,6 +131,21 @@ pub struct WorldLabel {
 
 #[derive(Component)]
 struct BoardEntity;
+
+/// Unlit colour for the flat map pieces.
+fn flat_mat(cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, hex: &str) -> Handle<StandardMaterial> {
+    cache
+        .color_mats
+        .entry(format!("flat{hex}"))
+        .or_insert_with(|| mats.add(StandardMaterial { base_color: hex_color(hex), unlit: true, ..default() }))
+        .clone()
+}
+
+/// A polygon lying on a tile, `size` across, `layer` steps above it.
+fn flat(mesh: &Handle<Mesh>, mat: Handle<StandardMaterial>, at: Vec2, size: f32, layer: u8) -> impl Bundle {
+    let t = Transform::from_xyz(at.x, 0.004 * layer as f32, at.y).with_scale(Vec3::splat(size));
+    (Mesh3d(mesh.clone()), MeshMaterial3d(mat), t, NotShadowCaster)
+}
 
 fn color_mat(cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, hex: &str) -> Handle<StandardMaterial> {
     cache
@@ -204,6 +225,12 @@ fn hex_ring(r_in: f32, r_out: f32) -> Mesh {
 fn setup_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, server: Res<AssetServer>, root: Res<AssetsRoot>) {
     let reverse = root.art("tiles", "reverse_art.png").map(|p| server.load(p));
     let unlit = |c: Color| StandardMaterial { base_color: c, unlit: true, cull_mode: None, double_sided: true, alpha_mode: AlphaMode::Blend, ..default() };
+    let reverse_color = if reverse.is_some() { Color::WHITE } else { Color::srgb(0.18, 0.29, 0.2) };
+    // An n-sided polygon of diameter 1, facing up.
+    let mut polygon = |sides: u32, turn: f32| {
+        meshes.add(Circle::new(0.5).mesh().resolution(sides).build().rotated_by(Quat::from_rotation_x(-PI / 2.0)).rotated_by(Quat::from_rotation_y(turn)))
+    };
+    let (triangle, square, disc) = (polygon(3, 0.0), polygon(4, PI / 4.0), polygon(10, 0.0));
     commands.insert_resource(BoardMeshes {
         top: meshes.add(hex_face(TILE_R, TILE_H / 2.0, true)),
         bottom: meshes.add(hex_face(TILE_R, -TILE_H / 2.0, false)),
@@ -211,8 +238,8 @@ fn setup_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         ring: meshes.add(hex_ring(TILE_R * 0.86, TILE_R * 0.99)),
         flash: meshes.add(hex_ring(TILE_R * 0.78, TILE_R * 1.0)),
         reverse_mat: mats.add(StandardMaterial {
-            base_color: if reverse.is_some() { Color::WHITE } else { Color::srgb(0.18, 0.29, 0.2) },
-            base_color_texture: reverse,
+            base_color: reverse_color,
+            base_color_texture: reverse.clone(),
             perceptual_roughness: 0.9,
             ..default()
         }),
@@ -225,6 +252,10 @@ fn setup_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         ball: meshes.add(Sphere::new(0.5).mesh().ico(1).unwrap()),
         rock: meshes.add(Sphere::new(0.5).mesh().ico(0).unwrap()),
+        triangle,
+        square,
+        disc,
+        flat_reverse_mat: mats.add(StandardMaterial { base_color: reverse_color, base_color_texture: reverse, unlit: true, ..default() }),
     });
 }
 
@@ -374,8 +405,9 @@ fn clear_board(mut commands: Commands, q: Query<Entity, With<BoardEntity>>) {
     }
 }
 
-fn tile_material(cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, server: &AssetServer, root: &AssetsRoot, assets: &AssetPack, tile: &Tile) -> Handle<StandardMaterial> {
-    if let Some(h) = cache.tile_mats.get(&tile.config_id) {
+fn tile_material(cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, server: &AssetServer, root: &AssetsRoot, assets: &AssetPack, tile: &Tile, unlit: bool) -> Handle<StandardMaterial> {
+    let key = format!("{}{}", tile.config_id, if unlit { "/flat" } else { "" });
+    if let Some(h) = cache.tile_mats.get(&key) {
         return h.clone();
     }
     let cfg = assets.tiles.get(&tile.config_id);
@@ -385,9 +417,10 @@ fn tile_material(cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, se
         base_color: if tex.is_some() { Color::WHITE } else { color },
         base_color_texture: tex,
         perceptual_roughness: 0.9,
+        unlit,
         ..default()
     });
-    cache.tile_mats.insert(tile.config_id.clone(), h.clone());
+    cache.tile_mats.insert(key, h.clone());
     h
 }
 
@@ -414,8 +447,21 @@ fn sync_board(
     contents: Query<Entity, With<TileContent>>,
     army_groups: Query<Entity, With<TileArmies>>,
     rings: Query<Entity, With<OwnerRing>>,
+    gfx: Res<Gfx>,
     mut seen: Local<u64>,
+    mut built_flat: Local<bool>,
 ) {
+    if *built_flat != gfx.flat_board {
+        *built_flat = gfx.flat_board;
+        *seen = 0;
+        // Rebuild the whole map in the other style, starting next frame.
+        if !tiles.is_empty() {
+            for (e, ..) in &tiles {
+                commands.entity(e).despawn();
+            }
+            return;
+        }
+    }
     if *seen == client.version {
         return;
     }
@@ -435,7 +481,7 @@ fn sync_board(
             spawned_any = true;
             // New tile.
             let revealed = tile.state != TileState::FaceDown;
-            let top = tile_material(&mut cache, &mut mats, &server, &root, assets, tile);
+            let top = tile_material(&mut cache, &mut mats, &server, &root, assets, tile, gfx.flat_board);
             let mut ec = commands.spawn((
                 BoardEntity,
                 TileVisual { coord: tile.coord, state: tile.state, content_sig: String::new(), army_sig: String::new(), revealed_shown: revealed },
@@ -447,8 +493,12 @@ fn sync_board(
                 t.spawn((TileBody, Transform::from_rotation(if revealed { Quat::IDENTITY } else { Quat::from_rotation_x(PI) }), Visibility::default()))
                     .with_children(|b| {
                         b.spawn((Mesh3d(m.top.clone()), MeshMaterial3d(top)));
-                        b.spawn((Mesh3d(m.bottom.clone()), MeshMaterial3d(m.reverse_mat.clone())));
-                        b.spawn((Mesh3d(m.side.clone()), MeshMaterial3d(m.side_mat.clone())));
+                        if gfx.flat_board {
+                            b.spawn((Mesh3d(m.bottom.clone()), MeshMaterial3d(m.flat_reverse_mat.clone())));
+                        } else {
+                            b.spawn((Mesh3d(m.bottom.clone()), MeshMaterial3d(m.reverse_mat.clone())));
+                            b.spawn((Mesh3d(m.side.clone()), MeshMaterial3d(m.side_mat.clone())));
+                        }
                     });
                 t.spawn((FlashRing(tile.coord), Mesh3d(m.flash.clone()), MeshMaterial3d(m.flash_mat.clone()), Transform::from_xyz(0.0, TILE_H / 2.0 + 0.03, 0.0), Visibility::Hidden, Pickable::IGNORE));
             });
@@ -458,7 +508,7 @@ fn sync_board(
 
         // Flip when a tile gets revealed.
         if tv.state == TileState::FaceDown && tile.state != TileState::FaceDown {
-            let top = tile_material(&mut cache, &mut mats, &server, &root, assets, tile);
+            let top = tile_material(&mut cache, &mut mats, &server, &root, assets, tile, gfx.flat_board);
             for c in children.iter() {
                 if let Ok(body) = bodies.get(c) {
                     commands.entity(body).insert(Flip { t: 0.0, tile: entity });
@@ -498,7 +548,7 @@ fn sync_board(
                 }
             }
             let mut content = commands.spawn((TileContent, Transform::from_xyz(0.0, TILE_H / 2.0, 0.0), Visibility::default()));
-            content.with_children(|c| spawn_contents(c, &m, &mut cache, &mut mats, &server, &root, assets, tile, view.players.iter().map(|p| p.color.clone()).collect(), !first_sync));
+            content.with_children(|c| spawn_contents(c, &m, &mut cache, &mut mats, &server, &root, assets, tile, view.players.iter().map(|p| p.color.clone()).collect(), !first_sync, gfx.flat_board));
             let id = content.id();
             commands.entity(entity).add_child(id);
         }
@@ -522,7 +572,7 @@ fn sync_board(
                         Side::Player(p) => view.players.get(p).map(|pl| pl.color.clone()).unwrap_or_default(),
                         Side::Neutral => if army.title.contains("Coalition") { "#922b21".into() } else { "#7f8c8d".into() },
                     };
-                    spawn_banner(g, &m, &mut banner, &mut cache, &mut mats, army, &color, offset);
+                    spawn_banner(g, &m, &mut banner, &mut cache, &mut mats, army, &color, offset, gfx.flat_board);
                 }
             });
             let gid = group.id();
@@ -555,10 +605,12 @@ struct Banner {
     cloth: StandardMaterial,
     cloth_by_color: HashMap<String, Handle<StandardMaterial>>,
     numbers: Handle<Image>,
-    number_mats: HashMap<u32, Handle<StandardMaterial>>,
+    number_mats: HashMap<(u32, bool), Handle<StandardMaterial>>,
+    /// Number decal for flat banners.
+    plate: Handle<Mesh>,
 }
 
-fn setup_banner(mut commands: Commands, mut mats: ResMut<Assets<StandardMaterial>>, server: Res<AssetServer>) {
+fn setup_banner(mut commands: Commands, mut mats: ResMut<Assets<StandardMaterial>>, mut meshes: ResMut<Assets<Mesh>>, server: Res<AssetServer>) {
     let mesh = |i: usize| server.load(GltfAssetLabel::Primitive { mesh: i, primitive: 0 }.from_asset("banner/game/banner.glb"));
     let mut textures = Vec::new();
     let mut surface = |name: &str| {
@@ -599,22 +651,18 @@ fn setup_banner(mut commands: Commands, mut mats: ResMut<Assets<StandardMaterial
         cloth_by_color: HashMap::new(),
         numbers,
         number_mats: HashMap::new(),
+        plate: meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.18))),
     });
 }
 
 #[allow(clippy::too_many_arguments)]
-fn spawn_banner(g: &mut ChildSpawnerCommands, m: &BoardMeshes, banner: &mut Banner, cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, army: &Army, color: &str, offset: Vec3) {
-    let cloth = banner
-        .cloth_by_color
-        .entry(color.to_string())
-        .or_insert_with(|| mats.add(StandardMaterial { base_color: hex_color(color), ..banner.cloth.clone() }))
-        .clone();
+fn spawn_banner(g: &mut ChildSpawnerCommands, m: &BoardMeshes, banner: &mut Banner, cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, army: &Army, color: &str, offset: Vec3, is_flat: bool) {
     // The sheet holds 0-99, ten to a row.
     let index = army.index % 100;
     let numbers = banner.numbers.clone();
     let number = banner
         .number_mats
-        .entry(index)
+        .entry((index, is_flat))
         .or_insert_with(|| {
             let cell = Vec2::new((index % 10) as f32, (index / 10) as f32) * 0.1;
             mats.add(StandardMaterial {
@@ -622,11 +670,26 @@ fn spawn_banner(g: &mut ChildSpawnerCommands, m: &BoardMeshes, banner: &mut Bann
                 uv_transform: Affine2::from_scale_angle_translation(Vec2::splat(0.1), 0.0, cell),
                 alpha_mode: AlphaMode::Blend,
                 perceptual_roughness: 1.0,
+                unlit: is_flat,
                 ..default()
             })
         })
         .clone();
-    g.spawn((BannerVisual { army: army.id }, UiAction::Army(army.id), Transform::from_translation(offset), Visibility::default()))
+    let root = (BannerVisual { army: army.id }, UiAction::Army(army.id), Transform::from_translation(offset), Visibility::default());
+    if is_flat {
+        let team = flat_mat(cache, mats, color);
+        g.spawn(root).with_children(|b| {
+            b.spawn(flat(&m.square, team, Vec2::ZERO, 0.45, 5));
+            b.spawn((Mesh3d(banner.plate.clone()), MeshMaterial3d(number), Transform::from_xyz(0.0, 0.025, 0.0), NotShadowCaster));
+        });
+        return;
+    }
+    let cloth = banner
+        .cloth_by_color
+        .entry(color.to_string())
+        .or_insert_with(|| mats.add(StandardMaterial { base_color: hex_color(color), ..banner.cloth.clone() }))
+        .clone();
+    g.spawn(root)
         .with_children(|b| {
             b.spawn((Mesh3d(banner.pole.clone()), MeshMaterial3d(banner.wood.clone())));
             b.spawn((Mesh3d(banner.flag.clone()), MeshMaterial3d(cloth)));
@@ -653,6 +716,7 @@ fn spawn_contents(
     tile: &Tile,
     player_colors: Vec<String>,
     pop: bool,
+    is_flat: bool,
 ) {
     let n = tile.nodes.len();
     let mut delay = 0.0;
@@ -664,6 +728,18 @@ fn spawn_contents(
         if pop {
             e.insert(PopIn { t: 0.0, delay, target: Vec3::ONE });
             delay += 0.12;
+        }
+        if is_flat {
+            let mat = flat_mat(cache, mats, &cfg.required.color);
+            let mesh = match cfg.required.shape.as_str() {
+                "tree" => &m.triangle,
+                "crystal" | "field" => &m.square,
+                _ => &m.disc,
+            };
+            e.with_children(|n| {
+                n.spawn(flat(mesh, mat, Vec2::ZERO, 0.32, 1));
+            });
+            continue;
         }
         let glb = cfg.required.models.iter().find_map(|mdl| root.art(&format!("tiles/nodes/{node_id}"), mdl));
         e.with_children(|n| {
@@ -678,13 +754,22 @@ fn spawn_contents(
         let a = PI * 0.15 + i as f32 * 0.7;
         let pos = Vec3::new(a.cos() * 0.5, 0.0, a.sin() * 0.45);
         let color = assets.building(&b.config_id).map(|c| c.required.accent.clone()).unwrap_or("#888".into());
-        let wall = color_mat(cache, mats, if b.active { "#d9c9a3" } else { "#6b6b6b" });
-        let roof = color_mat(cache, mats, &color);
+        let wall_color = if b.active { "#d9c9a3" } else { "#6b6b6b" };
         let mut e = c.spawn((Transform::from_translation(pos), Visibility::default()));
         if pop {
             e.insert((PopIn { t: 0.0, delay, target: Vec3::ONE }, Transform::from_translation(pos).with_scale(Vec3::ZERO)));
             delay += 0.12;
         }
+        if is_flat {
+            let (wall, roof) = (flat_mat(cache, mats, wall_color), flat_mat(cache, mats, &color));
+            e.with_children(|h| {
+                h.spawn(flat(&m.square, wall, Vec2::ZERO, 0.34, 2));
+                h.spawn(flat(&m.square, roof, Vec2::ZERO, 0.2, 3));
+            });
+            continue;
+        }
+        let wall = color_mat(cache, mats, wall_color);
+        let roof = color_mat(cache, mats, &color);
         e.with_children(|h| {
             h.spawn(part(m, &m.cube, wall, Transform::from_xyz(0.0, 0.08, 0.0).with_scale(Vec3::new(0.22, 0.16, 0.2))));
             h.spawn(part(m, &m.roof, roof, Transform::from_xyz(0.0, 0.22, 0.0).with_scale(Vec3::new(0.34, 0.14, 0.32)).with_rotation(Quat::from_rotation_y(PI / 4.0))));
@@ -692,11 +777,23 @@ fn spawn_contents(
     }
     if let Some(p) = tile.palace_of {
         let color = player_colors.get(p).cloned().unwrap_or("#888".into());
-        palace(c, m, cache, mats, &color, Vec3::new(0.0, 0.0, -0.35));
+        if is_flat {
+            let at = Vec2::new(0.0, -0.35);
+            c.spawn(flat(&m.square, flat_mat(cache, mats, "#cfc6b0"), at, 0.55, 2));
+            c.spawn(flat(&m.disc, flat_mat(cache, mats, &color), at, 0.3, 3));
+        } else {
+            palace(c, m, cache, mats, &color, Vec3::new(0.0, 0.0, -0.35));
+        }
     }
     let model = assets.tiles.get(&tile.config_id).map(|t| t.required.model.as_str()).unwrap_or("");
     if model == "great_oak" {
-        great_oak(c, m, cache, mats);
+        if is_flat {
+            // Under the armies, which stand in a circle around the centre.
+            c.spawn(flat(&m.disc, flat_mat(cache, mats, "#7cb342"), Vec2::ZERO, 0.8, 1));
+            c.spawn(flat(&m.disc, flat_mat(cache, mats, "#d4ac0d"), Vec2::ZERO, 0.35, 2));
+        } else {
+            great_oak(c, m, cache, mats);
+        }
     }
 }
 
@@ -867,6 +964,7 @@ fn animate_highlights(
 
 fn position_labels(
     rig: Res<CamRig>,
+    ui_scale: Res<UiScale>,
     cam: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut labels: Query<(&WorldLabel, &mut Node, &mut Visibility, &ComputedNode)>,
 ) {
@@ -876,6 +974,8 @@ fn position_labels(
         match camera.world_to_viewport(cam_tf, l.pos) {
             Ok(p) if visible_view => {
                 let size = computed.size() * computed.inverse_scale_factor();
+                // Viewport positions are unscaled; `px` values are not.
+                let p = p / ui_scale.0;
                 node.left = px(p.x - size.x / 2.0);
                 node.top = px(p.y - size.y / 2.0);
                 *vis = Visibility::Visible;

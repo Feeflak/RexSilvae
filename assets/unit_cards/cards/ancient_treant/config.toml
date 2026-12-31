@@ -6,8 +6,8 @@ ilustration = "./ilustration.png"
 accent = "#145a32"
 class = "melee"
 flavor = "It was here before the forest had a name."
-market = false
-copies = 1
+market = true
+copies = 5
 faction = "neutral"
 
 [Stats]
@@ -17,4 +17,5 @@ melee_dice = { silver = 2 }
 ranged_dice = {  }
 
 [Recruit]
-food = 3
+food = 6
+salt = 2

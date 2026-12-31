@@ -12,6 +12,7 @@ use crate::camera::CamRig;
 use crate::camera::MainCamera;
 use crate::card3d::{Card3d, CardAssets, CardKey, CardTextures, GlowState, Spawn3d};
 use crate::cards::Ctx;
+use crate::gfx::Gfx;
 use crate::play::{Play, Step, compute_step, step_hint};
 use crate::prefs;
 use crate::theme::*;
@@ -277,6 +278,7 @@ fn build_hud(
     ui: Res<UiVersion>,
     play: Res<Play>,
     hud: Res<HudState>,
+    gfx: Res<Gfx>,
     rig: Res<CamRig>,
     fonts: Res<Fonts>,
     icons: Res<Icons>,
@@ -311,7 +313,7 @@ fn build_hud(
                 log_panel(root, &mut ctx, view);
             }
             if hud.show_settings {
-                settings_panel(root, &mut ctx, rig.anim_speed, hud.hand_height);
+                settings_panel(root, &mut ctx, rig.anim_speed, hud.hand_height, &gfx);
             }
             if let Some(c) = play.inspect_tile.filter(|_| rig.view == View::Map && play.sel.is_none()) {
                 tile_inspector(root, &mut ctx, view, c);
@@ -458,7 +460,7 @@ fn action_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, p
     });
 }
 
-fn settings_panel(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, anim_speed: f32, hand_height: i32) {
+fn settings_panel(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, anim_speed: f32, hand_height: i32, gfx: &Gfx) {
     let fonts = ctx.fonts;
     root.spawn((
         BlocksCamera,
@@ -481,6 +483,13 @@ fn settings_panel(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, anim_speed: f3
             r.spawn(bold(fonts, format!("{hand_height:+}"), 13.0, INK));
             button(r, fonts, "+", UiAction::HandHeight(1), Color::srgb(0.17, 0.24, 0.19), 12.0);
         });
+        p.spawn(bold(fonts, "Graphics", 14.0, GOLD));
+        for (option, label, value) in gfx.rows() {
+            p.spawn(Node { column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                r.spawn((txt(fonts, label, 13.0, INK), Node { flex_grow: 1.0, ..default() }));
+                button(r, fonts, &value, UiAction::Graphics(option), Color::srgb(0.17, 0.24, 0.19), 12.0);
+            });
+        }
     });
 }
 

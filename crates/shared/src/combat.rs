@@ -51,7 +51,6 @@ pub struct ArmyOrder {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strategy: Option<Strategy>,
     pub revealed: bool,
-    pub forced_regroup: bool,
     pub paid: bool,
     pub acted: bool,
     pub retaliated: bool,
@@ -154,7 +153,6 @@ pub struct OrderView {
     pub strategy: Option<Strategy>,
     pub chosen: bool,
     pub revealed: bool,
-    pub forced_regroup: bool,
     pub acted: bool,
     pub mine: bool,
 }
@@ -199,7 +197,6 @@ impl CombatState {
                             strategy: if o.revealed || mine { o.strategy } else { None },
                             chosen: o.strategy.is_some(),
                             revealed: o.revealed,
-                            forced_regroup: o.forced_regroup,
                             acted: o.acted,
                             mine,
                         }
@@ -477,7 +474,6 @@ impl GameState {
                 side: a.owner,
                 strategy: None,
                 revealed: false,
-                forced_regroup: false,
                 paid: false,
                 acted: false,
                 retaliated: false,
@@ -528,6 +524,12 @@ impl GameState {
             }
             _ => {}
         }
+        // Never swap the order for the player: they pick one the army can pay for.
+        let army = self.army(army_id).ok_or("that army is gone")?;
+        let cost = strategy.supply_cost(army_supply_cost(army, assets));
+        if army.supply_stock < cost {
+            return Err(format!("not enough supply ({}/{cost}) — choose Regroup or Retreat", army.supply_stock));
+        }
         let d = self.duel_mut().unwrap();
         d.orders.iter_mut().find(|o| o.army == army_id).unwrap().strategy = Some(strategy);
         if d.orders.iter().all(|o| o.strategy.is_some()) {
@@ -540,17 +542,6 @@ impl GameState {
         let d = self.duel().unwrap().clone();
         let mut orders = d.orders.clone();
         let mut msgs = Vec::new();
-        for o in &mut orders {
-            let strategy = o.strategy.unwrap();
-            let army = self.army(o.army).unwrap();
-            let cost = strategy.supply_cost(army_supply_cost(army, assets));
-            if army.supply_stock < cost {
-                o.strategy = Some(Strategy::Regroup);
-                o.forced_regroup = true;
-                o.revealed = true;
-                msgs.push(format!("{} lacks supplies ({}/{cost}) and must Regroup", self.army_label(o.army), army.supply_stock));
-            }
-        }
         // Retreats leave before any strike.
         for o in &mut orders {
             if let Some(Strategy::Retreat { to }) = o.strategy {

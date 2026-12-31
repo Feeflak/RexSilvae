@@ -51,7 +51,10 @@ fn run_combat(state: &mut GameState, assets: &AssetPack, policy: impl Fn(&GameSt
                 for o in duel.orders.iter().filter(|o| o.strategy.is_none()) {
                     let ctrl = state.controller_of(o.side).unwrap();
                     let s = policy(state, o.army, o.side);
-                    state.submit_strategy(ctrl, o.army, s, assets).unwrap();
+                    // Unaffordable orders are refused; this player then regroups.
+                    if state.submit_strategy(ctrl, o.army, s, assets).is_err() {
+                        state.submit_strategy(ctrl, o.army, Strategy::Regroup, assets).unwrap();
+                    }
                     if state.phase != Phase::Combat {
                         break;
                     }
@@ -270,7 +273,7 @@ fn melee_cannot_reach_ranged_behind_melee() {
 }
 
 #[test]
-fn no_supply_forces_regroup() {
+fn unaffordable_order_is_refused() {
     let a = assets();
     let (mut s, coord) = combat_setup(&a);
     let defender = place_army(&mut s, Side::Player(0), coord, &[("rat_militia", 2)], &a);
@@ -278,10 +281,10 @@ fn no_supply_forces_regroup() {
     s.army_mut(attacker).unwrap().supply_stock = 0;
     s.begin_combat(&a);
     s.submit_strategy(0, defender, Strategy::Defense, &a).unwrap();
-    s.submit_strategy(1, attacker, Strategy::Attack { target: defender }, &a).unwrap();
-    // The round resolves immediately (nobody strikes), so check the battle log.
-    let log = &s.combat.as_ref().unwrap().log;
-    assert!(log.iter().any(|l| l.contains("lacks supplies") && l.contains("must Regroup")), "{log:?}");
+    let err = s.submit_strategy(1, attacker, Strategy::Attack { target: defender }, &a).unwrap_err();
+    assert!(err.contains("not enough supply"), "{err}");
+    // Nothing was chosen for the player, who can now pick Regroup.
+    s.submit_strategy(1, attacker, Strategy::Regroup, &a).unwrap();
     assert!(s.army(attacker).unwrap().supply_stock > 0, "regroup refilled supply");
 }
 

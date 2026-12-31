@@ -12,6 +12,7 @@ mod card3d;
 mod cards;
 mod combat_ui;
 mod connect;
+mod gfx;
 mod hud;
 mod net;
 mod panels;
@@ -66,6 +67,7 @@ pub enum UiAction {
     ToggleSettings,
     AnimSpeed(i32),
     HandHeight(i32),
+    Graphics(gfx::GfxOption),
     // Combat
     StrategyPick { army: u64, kind: combat_ui::StratKind },
     SpinWheel,
@@ -286,6 +288,7 @@ fn main() {
             card3d::Card3dPlugin,
             stations::StationsPlugin,
             autopilot::AutopilotPlugin,
+            gfx::GfxPlugin,
         ))
         .run();
 }
