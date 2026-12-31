@@ -7,7 +7,7 @@ accent = "#6e2c00"
 class = "supply"
 flavor = "."
 market = true
-copies = 5
+copies = 10
 faction = ""
 
 [Stats]
