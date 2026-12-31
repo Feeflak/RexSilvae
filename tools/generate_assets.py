@@ -268,41 +268,41 @@ NODES = {
 }
 
 NEUTRAL_UNITS = {
-    # id: title, class, hp, dice(melee), dice(ranged), accent, flavor
-    "grey_wolf": ("Grey Wolf", "melee", 4, {"bronze": 2}, {}, "#7b7d7d", "Hungry, organized, unimpressed by banners."),
-    "crow_bandit": ("Crow Bandit", "ranged", 2, {}, {"bronze": 2}, "#283747", "Steals shiny things. Throws the rest."),
-    "ancient_treant": ("Ancient Treant", "melee", 12, {"silver": 2}, {}, "#145a32", "It was here before the forest had a name."),
-    "coalition_footman": ("Coalition Footman", "melee", 5, {"bronze": 2}, {}, "#b03a2e", "Lion-sworn infantry from beyond the river."),
-    "coalition_crossbow": ("Coalition Crossbow", "ranged", 3, {}, {"silver": 2}, "#922b21", "Disciplined, mechanical, relentless."),
-    "coalition_paladin": ("Coalition Paladin", "melee", 10, {"gold": 2}, {}, "#d4ac0d", "A lion in gilded plate. The Coalition's fist."),
+    # id: title, class, hp, dice, accent, flavor
+    "grey_wolf": ("Grey Wolf", "melee", 4, {"bronze": 2}, "#7b7d7d", "Hungry, organized, unimpressed by banners."),
+    "crow_bandit": ("Crow Bandit", "ranged", 2, {"bronze": 2}, "#283747", "Steals shiny things. Throws the rest."),
+    "ancient_treant": ("Ancient Treant", "melee", 12, {"silver": 2}, "#145a32", "It was here before the forest had a name."),
+    "coalition_footman": ("Coalition Footman", "melee", 5, {"bronze": 2}, "#b03a2e", "Lion-sworn infantry from beyond the river."),
+    "coalition_crossbow": ("Coalition Crossbow", "ranged", 3, {"silver": 2}, "#922b21", "Disciplined, mechanical, relentless."),
+    "coalition_paladin": ("Coalition Paladin", "melee", 10, {"gold": 2}, "#d4ac0d", "A lion in gilded plate. The Coalition's fist."),
 }
 
 UNITS = {
-    # id: (title, tier, class, hp, supply, melee, ranged, recruit, accent, market, copies, faction, flavor)
-    "rat_militia": ("Rat Militia", 1, "melee", 3, -1, {"bronze": 2}, {}, {"food": 2}, "#8d6e63", True, 3, "", "Cheap, cheerful and mostly expendable."),
-    "hedgehog_pikes": ("Hedgehog Pikeline", 1, "melee", 5, -1, {"bronze": 2}, {}, {"food": 3, "wood": 1}, "#a0522d", True, 2, "", "When in doubt: roll into a ball."),
-    "sparrow_slingers": ("Sparrow Slingers", 1, "ranged", 2, -1, {}, {"bronze": 3}, {"food": 2}, "#85929e", True, 2, "", "A cloud of pebbles and opinions."),
-    "badger_baggage": ("Badger Baggage Train", 1, "supply", 4, 3, {}, {"bronze": 1}, {"food": 2, "wood": 1}, "#616a6b", True, 2, "", "Carts, casks and a very grumpy badger."),
-    "fox_longbows": ("Fox Longbowmen", 2, "ranged", 3, -2, {}, {"silver": 2}, {"food": 2, "wood": 2}, "#dc7633", True, 2, "", "They never miss a party, nor a target."),
-    "boar_chargers": ("Boar Chargers", 2, "melee", 7, -3, {"silver": 2}, {}, {"food": 4, "wood": 2}, "#784212", True, 2, "", "Steering is optional. Stopping is impossible."),
-    "beaver_lumber_corps": ("Beaver Lumber Corps", 2, "supply", 5, 2, {"bronze": 1}, {}, {"wood": 3}, "#6e2c00", True, 1, "", "Builds palisades, bridges and morale."),
-    "owl_sentinels": ("Owl Sentinels", 2, "ranged", 3, -2, {}, {"silver": 2}, {"food": 2, "metal": 1}, "#2c3e50", True, 2, "", "Who? Them. Right before it hits."),
-    "hornet_swarm": ("Hornet Swarm", 2, "ranged", 2, -1, {}, {"bronze": 3}, {"food": 1, "wood": 1, "metal": 1}, "#f1c40f", True, 1, "", "Hired by the hour, paid in honey."),
-    "stag_knights": ("Stag Knights", 3, "melee", 9, -4, {"silver": 3}, {}, {"food": 3, "wood": 2, "metal": 2}, "#5d4037", True, 1, "", "Noble, proud and frankly enormous."),
-    "iron_guard": ("Badger Iron Guard", 3, "melee", 8, -4, {"silver": 2}, {}, {"food": 2, "metal": 2, "steel": 1}, "#4a235a", True, 1, "", "Steel-shod badgers who hold the line."),
-    "heron_quartermasters": ("Heron Quartermasters", 3, "supply", 4, 5, {}, {}, {"food": 3, "wood": 2, "metal": 1}, "#aab7b8", True, 1, "", "Lists, ledgers and impeccable posture."),
-    "bear_juggernaut": ("Bear Juggernaut", 4, "melee", 14, -6, {"gold": 3}, {}, {"food": 6, "metal": 2, "steel": 2}, "#3e2723", True, 1, "", "A siege engine with opinions about honey."),
-    "eagle_riders": ("Eagle Riders", 4, "ranged", 6, -4, {"silver": 1}, {"silver": 3}, {"food": 3, "metal": 2, "steel": 1}, "#1a5276", True, 1, "", "Death from very, very far above."),
+    # id: (title, tier, class, hp, supply, dice, recruit, accent, market, copies, faction, flavor)
+    "rat_militia": ("Rat Militia", 1, "melee", 3, -1, {"bronze": 2}, {"food": 2}, "#8d6e63", True, 3, "", "Cheap, cheerful and mostly expendable."),
+    "hedgehog_pikes": ("Hedgehog Pikeline", 1, "melee", 5, -1, {"bronze": 2}, {"food": 3, "wood": 1}, "#a0522d", True, 2, "", "When in doubt: roll into a ball."),
+    "sparrow_slingers": ("Sparrow Slingers", 1, "ranged", 2, -1, {"bronze": 3}, {"food": 2}, "#85929e", True, 2, "", "A cloud of pebbles and opinions."),
+    "badger_baggage": ("Badger Baggage Train", 1, "supply", 4, 3, {"bronze": 1}, {"food": 2, "wood": 1}, "#616a6b", True, 2, "", "Carts, casks and a very grumpy badger."),
+    "fox_longbows": ("Fox Longbowmen", 2, "ranged", 3, -2, {"silver": 2}, {"food": 2, "wood": 2}, "#dc7633", True, 2, "", "They never miss a party, nor a target."),
+    "boar_chargers": ("Boar Chargers", 2, "melee", 7, -3, {"silver": 2}, {"food": 4, "wood": 2}, "#784212", True, 2, "", "Steering is optional. Stopping is impossible."),
+    "beaver_lumber_corps": ("Beaver Lumber Corps", 2, "supply", 5, 2, {"bronze": 1}, {"wood": 3}, "#6e2c00", True, 1, "", "Builds palisades, bridges and morale."),
+    "owl_sentinels": ("Owl Sentinels", 2, "ranged", 3, -2, {"silver": 2}, {"food": 2, "metal": 1}, "#2c3e50", True, 2, "", "Who? Them. Right before it hits."),
+    "hornet_swarm": ("Hornet Swarm", 2, "ranged", 2, -1, {"bronze": 3}, {"food": 1, "wood": 1, "metal": 1}, "#f1c40f", True, 1, "", "Hired by the hour, paid in honey."),
+    "stag_knights": ("Stag Knights", 3, "melee", 9, -4, {"silver": 3}, {"food": 3, "wood": 2, "metal": 2}, "#5d4037", True, 1, "", "Noble, proud and frankly enormous."),
+    "iron_guard": ("Badger Iron Guard", 3, "melee", 8, -4, {"silver": 2}, {"food": 2, "metal": 2, "steel": 1}, "#4a235a", True, 1, "", "Steel-shod badgers who hold the line."),
+    "heron_quartermasters": ("Heron Quartermasters", 3, "supply", 4, 5, {}, {"food": 3, "wood": 2, "metal": 1}, "#aab7b8", True, 1, "", "Lists, ledgers and impeccable posture."),
+    "bear_juggernaut": ("Bear Juggernaut", 4, "melee", 14, -6, {"gold": 3}, {"food": 6, "metal": 2, "steel": 2}, "#3e2723", True, 1, "", "A siege engine with opinions about honey."),
+    "eagle_riders": ("Eagle Riders", 4, "ranged", 6, -4, {"silver": 4}, {"food": 3, "metal": 2, "steel": 1}, "#1a5276", True, 1, "", "Death from very, very far above."),
     # Salt-priced market units (Raccoon trade network, buyable by anyone)
-    "salt_grenadiers": ("Raccoon Salt Grenadiers", 2, "ranged", 3, -1, {}, {"silver": 2}, {"salt": 5}, "#bdc3c7", True, 2, "raccoons", "Salt in the wound, delivered by hand."),
-    "weasel_mercenaries": ("Weasel Mercenaries", 2, "melee", 5, -2, {"silver": 2}, {}, {"salt": 6}, "#a04000", True, 2, "raccoons", "Loyal to whoever paid last."),
+    "salt_grenadiers": ("Raccoon Salt Grenadiers", 2, "ranged", 3, -1, {"silver": 2}, {"salt": 5}, "#bdc3c7", True, 2, "raccoons", "Salt in the wound, delivered by hand."),
+    "weasel_mercenaries": ("Weasel Mercenaries", 2, "melee", 5, -2, {"silver": 2}, {"salt": 6}, "#a04000", True, 2, "raccoons", "Loyal to whoever paid last."),
     # Faction units (not in the market)
-    "raccoon_bandits": ("Raccoon Bandits", 1, "melee", 3, -1, {"bronze": 2}, {}, {"food": 2}, "#5d6d7e", False, 1, "raccoons", "Masked, nimble, and already in your pantry."),
-    "dead_militia": ("Dead Militia", 1, "melee", 2, -1, {"bronze": 1}, {}, {"food": 1}, "#566573", False, 1, "zombie_fungus", "They don't complain about the rations."),
-    "fungal_shambler": ("Sporebloated Shambler", 2, "melee", 6, -1, {"bronze": 2}, {"silver": 1}, {"food": 3}, "#1e8449", False, 1, "zombie_fungus", "Bursting with ideas. And spores."),
-    "spore_drifters": ("Spore Drifters", 1, "supply", 3, 2, {}, {"silver": 1}, {"food": 2}, "#52be80", False, 1, "zombie_fungus", "The fungus feeds itself on the march."),
-    "republican_guard": ("Republican Guard", 1, "melee", 4, -1, {"silver": 2}, {}, {"food": 2}, "#c0392b", False, 1, "cat_republic", "Volunteers. Reluctant ones."),
-    "mole_miners": ("Mole Miners", 1, "melee", 4, -1, {"silver": 1}, {}, {"food": 2, "metal": 1}, "#7e5109", True, 1, "mole_guild", "They prefer to fight underground. Everything does, down there."),
+    "raccoon_bandits": ("Raccoon Bandits", 1, "melee", 3, -1, {"bronze": 2}, {"food": 2}, "#5d6d7e", False, 1, "raccoons", "Masked, nimble, and already in your pantry."),
+    "dead_militia": ("Dead Militia", 1, "melee", 2, -1, {"bronze": 1}, {"food": 1}, "#566573", False, 1, "zombie_fungus", "They don't complain about the rations."),
+    "fungal_shambler": ("Sporebloated Shambler", 2, "melee", 6, -1, {"bronze": 2, "silver": 1}, {"food": 3}, "#1e8449", False, 1, "zombie_fungus", "Bursting with ideas. And spores."),
+    "spore_drifters": ("Spore Drifters", 1, "supply", 3, 2, {"silver": 1}, {"food": 2}, "#52be80", False, 1, "zombie_fungus", "The fungus feeds itself on the march."),
+    "republican_guard": ("Republican Guard", 1, "melee", 4, -1, {"silver": 2}, {"food": 2}, "#c0392b", False, 1, "cat_republic", "Volunteers. Reluctant ones."),
+    "mole_miners": ("Mole Miners", 1, "melee", 4, -1, {"silver": 1}, {"food": 2, "metal": 1}, "#7e5109", True, 1, "mole_guild", "They prefer to fight underground. Everything does, down there."),
 }
 
 NEUTRAL_STACKS = {
@@ -708,15 +708,15 @@ min_production = 2
               table("Required", dict(title=title, kind=kind, shape=shape, color=color)) + "\n" + table("Production", prod))
 
     # units
-    for uid, (title, cls, hp, melee, ranged, accent, flavor) in NEUTRAL_UNITS.items():
-        UNITS[uid] = (title, 2, cls, hp, 0, melee, ranged, {"food": 3}, accent, False, 1, "neutral", flavor)
-    for uid, (title, tier, cls, hp, supply, melee, ranged, recruit, accent, market, copies, faction, flavor) in UNITS.items():
-        dice_txt = ", ".join(f"{n}× {DICE[d][0]}" for d, n in {k: melee.get(k, 0) + ranged.get(k, 0) for k in {**melee, **ranged}}.items()) or "no attacks"
+    for uid, (title, cls, hp, dice, accent, flavor) in NEUTRAL_UNITS.items():
+        UNITS[uid] = (title, 2, cls, hp, 0, dice, {"food": 3}, accent, False, 1, "neutral", flavor)
+    for uid, (title, tier, cls, hp, supply, dice, recruit, accent, market, copies, faction, flavor) in UNITS.items():
+        dice_txt = ", ".join(f"{n}× {DICE[d][0]}" for d, n in dice.items()) or "no attacks"
         desc = f"{cls.title()} · {hp} HP · supply {supply:+d} · {dice_txt}"
         cfg = table("Required", dict(title=title, description=desc, tier=tier, ilustration="./ilustration.png",
                                      accent=accent, **{"class": cls}, flavor=flavor, market=market, copies=copies,
                                      faction=faction))
-        cfg += "\n[Stats]\n" + f"hp = {hp}\nsupply = {supply}\nmelee_dice = {toml_val(melee)}\nranged_dice = {toml_val(ranged)}\n"
+        cfg += "\n[Stats]\n" + f"hp = {hp}\nsupply = {supply}\ndice = {toml_val(dice)}\n"
         cfg += "\n" + table("Recruit", recruit)
         write(f"unit_cards/cards/{uid}/config.toml", cfg)
         illustration(ROOT / f"unit_cards/cards/{uid}/ilustration.png", accent, uid, "shield" if cls == "melee" else ("house" if cls == "supply" else "eye"))
@@ -840,15 +840,14 @@ row_spacing = 2.3
 hover_scale = 1.4
 hover_lift = 0.8
 cascade = 0.22             # visible strip of each stacked unit card
-row_width = 20.0           # max width of a row of army plates
 
 [camera]
 map_distance = 13.0
 market_distance = 9.5
 deck_distance = 11.0
-army_distance = 12.0
+army_distance = 16.0
 min_distance = 4.0         # closest zoom
-max_distance = 28.0        # zooming out past this returns to the Overview
+max_distance = 40.0        # zooming out past this returns to the Overview
 pan_speed = 1.0
 zoom_speed = 1.0
 transition_time = 1.0      # higher = slower view changes

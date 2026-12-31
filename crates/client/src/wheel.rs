@@ -280,8 +280,7 @@ fn build_panel(
                                         UiTransform::default(),
                                     ));
                                 });
-                                let kind = if die.melee { "melee" } else { "ranged" };
-                                cell.spawn((Caption(i), bold(&fonts, kind, (size * 0.13).max(11.0), MUTED)));
+                                cell.spawn((Caption(i), bold(&fonts, "", (size * 0.13).max(11.0), MUTED)));
                             });
                         }
                     });
@@ -366,8 +365,8 @@ fn turn_wheels(
             }
         }
     }
-    let sum = |melee: bool| dice.iter().enumerate().filter(|(i, d)| d.melee == melee && wheels.landed(id, *i)).map(|(_, d)| d.stars).sum::<i32>();
-    let line = format!("melee {} · ranged {}", sum(true), sum(false));
+    let total: i32 = dice.iter().enumerate().filter(|(i, _)| wheels.landed(id, *i)).map(|(_, d)| d.stars).sum();
+    let line = format!("damage {total}");
     for mut text in &mut totals {
         if text.0 != line {
             text.0.clone_from(&line);

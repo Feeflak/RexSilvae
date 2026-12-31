@@ -13,8 +13,7 @@ faction = "neutral"
 [Stats]
 hp = 12
 supply = -3
-melee_dice = { silver = 2 }
-ranged_dice = {  }
+dice = { silver = 2 }
 
 [Recruit]
 food = 6

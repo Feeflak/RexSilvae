@@ -145,7 +145,7 @@ impl AssetPack {
             }
         }
         for (id, u) in &self.unit_cards {
-            for die in u.stats.melee_dice.keys().chain(u.stats.ranged_dice.keys()) {
+            for die in u.stats.dice.keys() {
                 if !self.dice.contains_key(die) {
                     return Err(invalid(
                         format!("assets/unit_cards/cards/{id}/config.toml"),
@@ -1013,14 +1013,12 @@ pub struct UnitStats {
     #[serde(default)]
     pub supply: i32,
     #[serde(default)]
-    pub melee_dice: BTreeMap<String, i32>,
-    #[serde(default)]
-    pub ranged_dice: BTreeMap<String, i32>,
+    pub dice: BTreeMap<String, i32>,
 }
 
 impl Default for UnitStats {
     fn default() -> Self {
-        Self { hp: 1, supply: 0, melee_dice: BTreeMap::new(), ranged_dice: BTreeMap::new() }
+        Self { hp: 1, supply: 0, dice: BTreeMap::new() }
     }
 }
 

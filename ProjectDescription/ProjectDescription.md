@@ -145,7 +145,7 @@ Strategies are:
 1. Defense: you don't attack an army but you retaliate every attack, it uses 0.5x the supplie cost of your whole army (rounded up). 
 2. Attack:  you don't attack an army but you retaliate every attack, it uses 1x the supplie cost of your whole army.
 3. Ambush: stops enemies from retaliation if they have chosen a defense. costs 1.5x the supplies. 
-4. Regroup: give adds supplies equal to the production, you can have at most 2x the production, it makes you vornurable to attacks- enemy melle units can also attack your ranged units and your unit's can't retaliate. 
+4. Regroup: give adds supplies equal to the production, you can have at most 2x the production, it makes you vornurable to attacks- enemies can also attack your ranged units and your unit's can't retaliate. 
 
 if you don't have enough supplies you need to regroup.
 
@@ -153,7 +153,7 @@ when you know which armies will fight and what strategies they have armies the d
 
 Each dice has blank spots whitch indicate miss and stars that indicate hit some fields have many stars to deal more damage. 
 after having thrown all dices you count the total damage you have dealt and apply them to the units of your choice. 
-you first throw mele dices and apply melle damage and then then ranged ones.
+all damage is of one type, ranged units can't be attacked before all melle units have been destroyed.
 
 Strategies make you anticipate the move of the opponent- will they deffend, well then you should Ambush them, but this is risky, if they just attack then you should defend yourself. 
 Wasting all supplies makes your opponent know that you will be regrouping in the next turn and they can apply serious punishment. 

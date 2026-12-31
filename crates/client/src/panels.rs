@@ -213,7 +213,7 @@ fn codex_panel(p: &mut ChildSpawnerCommands, ctx: &mut Ctx) {
     let fonts = ctx.fonts;
     let assets = ctx.assets;
     section(p, fonts, "Wheel Codex", "the three attack wheels, from weakest to deadliest, and who spins them");
-    p.spawn(txt(fonts, "Every attack is one spin. ★ = 1 damage, dark field = miss. Melee wheels come first, then ranged. Square chips are melee attacks, round chips are ranged.", 13.0, MUTED));
+    p.spawn(txt(fonts, "Every attack is one spin. ★ = 1 damage, dark field = miss. Ranged units cannot be hit while a melee unit stands.", 13.0, MUTED));
     let mut dice: Vec<_> = assets.dice.iter().collect();
     dice.sort_by(|a, b| a.1.average().total_cmp(&b.1.average()));
     for (id, d) in dice {
@@ -233,7 +233,7 @@ fn codex_panel(p: &mut ChildSpawnerCommands, ctx: &mut Ctx) {
             let users: Vec<&str> = assets
                 .unit_cards
                 .values()
-                .filter(|u| u.stats.melee_dice.contains_key(id) || u.stats.ranged_dice.contains_key(id))
+                .filter(|u| u.stats.dice.contains_key(id))
                 .map(|u| u.required.title.as_str())
                 .collect();
             r.spawn(Node { flex_direction: FlexDirection::Column, max_width: px(420), ..default() }).with_children(|c| {

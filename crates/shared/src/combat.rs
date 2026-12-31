@@ -81,7 +81,6 @@ pub struct DieRoll {
     pub dice_id: String,
     pub face: usize,
     pub stars: i32,
-    pub melee: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,14 +91,13 @@ pub struct PendingStrike {
     pub target: u64,
     /// Player who assigns the damage (attacker's controller).
     pub by_player: usize,
-    pub melee: i32,
-    pub ranged: i32,
+    pub damage: i32,
     pub dice: Vec<DieRoll>,
     /// Which of `dice` the attacker has spun; damage waits for all of them.
     #[serde(default)]
     pub spun: Vec<bool>,
     pub retaliation: bool,
-    /// Target is regrouping: melee may hit its ranged units.
+    /// Target is regrouping: its ranged units may be hit past the melee line.
     pub exposed: bool,
 }
 
@@ -123,8 +121,7 @@ pub struct StrikeRecord {
     pub target_label: String,
     pub strategy: String,
     pub dice: Vec<DieRoll>,
-    pub melee: i32,
-    pub ranged: i32,
+    pub damage: i32,
     pub retaliation: bool,
 }
 
@@ -134,11 +131,10 @@ pub struct UnitHit {
     pub damage: i32,
 }
 
-/// Damage distribution for the pending strike: melee first, then ranged.
+/// Damage distribution for the pending strike, applied in order.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HitAssignment {
-    pub melee: Vec<UnitHit>,
-    pub ranged: Vec<UnitHit>,
+    pub hits: Vec<UnitHit>,
 }
 
 // ---------------------------------------------------------------------------
@@ -239,16 +235,14 @@ fn is_ranged(assets: &AssetPack, id: &str) -> bool {
 }
 
 /// Sequentially validate `hits` against `army` (mutating the clone), enforcing
-/// that melee cannot reach ranged units while a melee unit lives (unless exposed).
-fn apply_hits_checked(army: &mut Army, hits: &[UnitHit], melee: bool, exposed: bool, assets: &AssetPack) -> Result<i32, String> {
+/// that ranged units cannot be reached while a melee unit lives (unless exposed).
+fn apply_hits_checked(army: &mut Army, hits: &[UnitHit], exposed: bool, assets: &AssetPack) -> Result<i32, String> {
     let mut applied = 0;
     for h in hits {
         if h.damage <= 0 {
             return Err("damage entries must be positive".into());
         }
-        let shield = melee
-            && !exposed
-            && army.units.iter().any(|u| u.hp > 0 && !is_ranged(assets, &u.config_id));
+        let shield = !exposed && army.units.iter().any(|u| u.hp > 0 && !is_ranged(assets, &u.config_id));
         let unit = army.units.get_mut(h.unit_index).ok_or("target unit not found")?;
         if unit.hp <= 0 {
             return Err("that unit is already destroyed".into());
@@ -257,7 +251,7 @@ fn apply_hits_checked(army: &mut Army, hits: &[UnitHit], melee: bool, exposed: b
             return Err("excess damage on a unit is lost — assign at most its remaining HP".into());
         }
         if shield && is_ranged(assets, &unit.config_id) {
-            return Err("melee hits cannot reach ranged units while a melee unit stands".into());
+            return Err("ranged units cannot be hit while a melee unit stands".into());
         }
         unit.hp -= h.damage;
         applied += h.damage;
@@ -272,48 +266,34 @@ fn living_hp(army: &Army) -> i32 {
 /// Validate a full assignment for `pending` on `target`, returning the damaged army.
 pub fn check_assignment(target: &Army, pending: &PendingStrike, a: &HitAssignment, assets: &AssetPack) -> Result<Army, String> {
     let mut army = target.clone();
-    let need_melee = pending.melee.min(living_hp(&army));
-    let got = apply_hits_checked(&mut army, &a.melee, true, pending.exposed, assets)?;
-    if got != need_melee {
-        return Err(format!("assign exactly {need_melee} melee damage (assigned {got})"));
-    }
-    let need_ranged = pending.ranged.min(living_hp(&army));
-    let got = apply_hits_checked(&mut army, &a.ranged, false, pending.exposed, assets)?;
-    if got != need_ranged {
-        return Err(format!("assign exactly {need_ranged} ranged damage (assigned {got})"));
+    let need = pending.damage.min(living_hp(&army));
+    let got = apply_hits_checked(&mut army, &a.hits, pending.exposed, assets)?;
+    if got != need {
+        return Err(format!("assign exactly {need} damage (assigned {got})"));
     }
     Ok(army)
 }
 
-/// Greedy assignment: finish off the weakest legal targets first. Ranged damage
-/// prefers ranged/supply units (the back line).
+/// Greedy assignment: finish off the weakest legal targets first. Exposed
+/// ranged/supply units (the back line) are preferred.
 pub fn auto_assign(target: &Army, pending: &PendingStrike, assets: &AssetPack) -> HitAssignment {
     let mut army = target.clone();
     let mut out = HitAssignment::default();
-    for (melee, total) in [(true, pending.melee), (false, pending.ranged)] {
-        let mut left = total;
-        while left > 0 {
-            let shield = melee && !pending.exposed && army.units.iter().any(|u| u.hp > 0 && !is_ranged(assets, &u.config_id));
-            let candidates = army
-                .units
-                .iter()
-                .enumerate()
-                .filter(|(_, u)| u.hp > 0 && !(shield && is_ranged(assets, &u.config_id)));
-            let pick = if melee {
-                candidates.min_by_key(|(_, u)| u.hp)
-            } else {
-                candidates.min_by_key(|(_, u)| (!is_ranged(assets, &u.config_id), u.hp))
-            };
-            let Some((i, u)) = pick else { break };
-            let d = left.min(u.hp);
-            army.units[i].hp -= d;
-            left -= d;
-            let list = if melee { &mut out.melee } else { &mut out.ranged };
-            match list.iter_mut().find(|h| h.unit_index == i) {
-                Some(h) => h.damage += d,
-                None => list.push(UnitHit { unit_index: i, damage: d }),
-            }
-        }
+    let mut left = pending.damage;
+    while left > 0 {
+        let shield = !pending.exposed && army.units.iter().any(|u| u.hp > 0 && !is_ranged(assets, &u.config_id));
+        let pick = army
+            .units
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| u.hp > 0 && !(shield && is_ranged(assets, &u.config_id)))
+            .min_by_key(|(_, u)| (!is_ranged(assets, &u.config_id), u.hp));
+        let Some((i, u)) = pick else { break };
+        let d = left.min(u.hp);
+        army.units[i].hp -= d;
+        left -= d;
+        // A unit is emptied or the damage runs out, so it is picked only once.
+        out.hits.push(UnitHit { unit_index: i, damage: d });
     }
     out
 }
@@ -322,7 +302,7 @@ pub fn auto_assign(target: &Army, pending: &PendingStrike, assets: &AssetPack) -
 /// player just confirms).
 pub fn forced_assignment(target: &Army, pending: &PendingStrike) -> bool {
     let living = target.units.iter().filter(|u| u.hp > 0).count();
-    living <= 1 || pending.melee + pending.ranged >= living_hp(target)
+    living <= 1 || pending.damage >= living_hp(target)
 }
 
 // ---------------------------------------------------------------------------
@@ -661,24 +641,21 @@ impl GameState {
             .and_then(|d| d.orders.iter().find(|o| o.army == target))
             .is_some_and(|o| o.strategy == Some(Strategy::Regroup));
         let mut dice = Vec::new();
-        let (mut melee, mut ranged) = (0, 0);
+        let mut damage = 0;
         let mut rng = self.rng();
-        for is_melee in [true, false] {
-            for u in army.units.iter().filter(|u| u.hp > 0) {
-                let Some(cfg) = assets.unit(&u.config_id) else { continue };
-                let map = if is_melee { &cfg.stats.melee_dice } else { &cfg.stats.ranged_dice };
-                for (die, count) in map {
-                    let Some(dc) = assets.dice.get(die) else { continue };
-                    let faces = dc.faces();
-                    if faces.is_empty() {
-                        continue;
-                    }
-                    for _ in 0..*count {
-                        let face = rng.gen_range(0..faces.len());
-                        let stars = faces[face];
-                        if is_melee { melee += stars } else { ranged += stars }
-                        dice.push(DieRoll { dice_id: die.clone(), face, stars, melee: is_melee });
-                    }
+        for u in army.units.iter().filter(|u| u.hp > 0) {
+            let Some(cfg) = assets.unit(&u.config_id) else { continue };
+            for (die, count) in &cfg.stats.dice {
+                let Some(dc) = assets.dice.get(die) else { continue };
+                let faces = dc.faces();
+                if faces.is_empty() {
+                    continue;
+                }
+                for _ in 0..*count {
+                    let face = rng.gen_range(0..faces.len());
+                    let stars = faces[face];
+                    damage += stars;
+                    dice.push(DieRoll { dice_id: die.clone(), face, stars });
                 }
             }
         }
@@ -697,8 +674,7 @@ impl GameState {
             target_label: self.army_label(target),
             strategy: if retaliation { "Retaliation".into() } else { strategy.name().into() },
             dice: dice.clone(),
-            melee,
-            ranged,
+            damage,
             retaliation,
         };
         let cs = self.cs();
@@ -709,7 +685,7 @@ impl GameState {
         let d = self.duel_mut().unwrap();
         d.step = DuelStep::AssignHits;
         let spun = vec![false; dice.len()];
-        d.pending = Some(PendingStrike { id, attacker, target, by_player, melee, ranged, dice, spun, retaliation, exposed });
+        d.pending = Some(PendingStrike { id, attacker, target, by_player, damage, dice, spun, retaliation, exposed });
     }
 
     /// A strike with no wheels to spin needs no confirmation.
@@ -741,7 +717,7 @@ impl GameState {
             let record = self.cs().history.iter().rev().find(|r| r.id == id).cloned();
             if let Some(r) = record {
                 let verb = if r.retaliation { "retaliates against" } else if r.strategy == "Ambush" { "ambushes" } else { "attacks" };
-                self.clog(format!("{} {verb} {}: {} melee + {} ranged", r.attacker_label, r.target_label, r.melee, r.ranged));
+                self.clog(format!("{} {verb} {}: {} damage", r.attacker_label, r.target_label, r.damage));
             }
         }
         Ok(())

@@ -75,13 +75,11 @@ pub struct ArmyUi {
     pub hover_lift: f32,
     /// How much of each stacked unit card stays visible (its stats strip).
     pub cascade: f32,
-    /// Maximum width of a row of army plates.
-    pub row_width: f32,
 }
 
 impl Default for ArmyUi {
     fn default() -> Self {
-        Self { hover_scale: 1.4, hover_lift: 0.8, cascade: 0.22, row_width: 20.0 }
+        Self { hover_scale: 1.4, hover_lift: 0.8, cascade: 0.22 }
     }
 }
 
@@ -108,9 +106,9 @@ impl Default for CameraUi {
             map_distance: 13.0,
             market_distance: 9.5,
             deck_distance: 11.0,
-            army_distance: 12.0,
+            army_distance: 16.0,
             min_distance: 4.0,
-            max_distance: 28.0,
+            max_distance: 40.0,
             pan_speed: 1.0,
             zoom_speed: 1.0,
             transition_time: 1.0,

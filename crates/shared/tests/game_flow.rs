@@ -244,7 +244,7 @@ fn attack_vs_defense_retaliates_and_ambush_suppresses_it() {
 }
 
 #[test]
-fn melee_cannot_reach_ranged_behind_melee() {
+fn ranged_cannot_be_hit_behind_melee() {
     let a = assets();
     let (mut s, coord) = combat_setup(&a);
     let defender = place_army(&mut s, Side::Player(0), coord, &[("hedgehog_pikes", 1), ("sparrow_slingers", 1)], &a);
@@ -260,15 +260,15 @@ fn melee_cannot_reach_ranged_behind_melee() {
         assert!(guard < 20);
         let target = s.army(p.target).unwrap().clone();
         spin_all(&mut s);
-        if p.target == defender && p.melee > 0 && !p.exposed {
+        if p.target == defender && p.damage > 0 && !p.exposed {
             let ranged_idx = target.units.iter().position(|u| u.config_id == "sparrow_slingers").unwrap();
-            let bad = HitAssignment { melee: vec![UnitHit { unit_index: ranged_idx, damage: 1 }], ranged: vec![] };
+            let bad = HitAssignment { hits: vec![UnitHit { unit_index: ranged_idx, damage: 1 }] };
             assert!(s.assign_hits(p.by_player, bad, &a).is_err());
             checked = true;
         }
         s.assign_hits(p.by_player, auto_assign(&target, &p, &a), &a).unwrap();
     }
-    // Rolls are random: the check runs whenever the boars rolled a non-lethal melee hit.
+    // Rolls are random: the check runs whenever the boars rolled a non-lethal hit.
     let _ = checked;
 }
 

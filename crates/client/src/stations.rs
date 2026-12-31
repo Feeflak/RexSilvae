@@ -7,7 +7,7 @@ use rexsilvae_shared::state::GameView;
 use rexsilvae_shared::types::{Army, CardKind, Side, TileState, UnitClass};
 
 use crate::board::WorldLabel;
-use crate::camera::station_pos;
+use crate::camera::{CamRig, station_pos};
 use crate::cards::BoardFace;
 use crate::card3d::{Card3d, CardAssets, CardKey, CardTextures, GlowState, H, Spawn3d, W, pile_height};
 use crate::play::{Play, Step, affordable, compute_step, valid_armies};
@@ -99,6 +99,7 @@ pub fn label(commands: &mut Commands, fonts: &Fonts, view: View, pos: Vec3, text
 
 #[allow(clippy::too_many_arguments)]
 fn build_stations(
+    mut rig: ResMut<CamRig>,
     mut commands: Commands,
     client: Res<Client>,
     play: Res<Play>,
@@ -146,7 +147,7 @@ fn build_stations(
             .with_children(|root| match v {
                 View::Market => market(root, &mut sp, view, assets, &play, step, &mut new_labels),
                 View::Deck => deck(root, &mut sp, view, assets, &play, step, &mut new_labels),
-                View::Army => armies(root, &mut sp, view, assets, step, &mut new_labels),
+                View::Army => rig.army_bottom = center.z + armies(root, &mut sp, view, assets, step, &mut new_labels),
                 _ => {}
             });
         for (pos, text, color, size) in new_labels {
@@ -256,7 +257,7 @@ fn deck(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, asse
     }
 }
 
-fn armies(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, step: Option<Step>, labels: &mut Labels) {
+fn armies(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, step: Option<Step>, labels: &mut Labels) -> f32 {
     let valid: Vec<u64> = match step {
         Some(Step::Army { on_land }) => valid_armies(view, on_land),
         _ => vec![],
@@ -265,8 +266,12 @@ fn armies(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
     let mut sides: Vec<Side> = vec![Side::Player(view.for_player)];
     sides.extend(view.players.iter().filter(|p| p.id != view.for_player).map(|p| Side::Player(p.id)));
     sides.push(Side::Neutral);
-    let max_w = assets.ui.army.row_width;
     let quad = sp.meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5)));
+    // Boards sit in a fixed grid; each side starts a new row.
+    const COLUMNS: usize = 3;
+    const GAP: f32 = 0.6;
+    let size = army_board::SIZE;
+    let left = -(COLUMNS as f32 * size.x + (COLUMNS - 1) as f32 * GAP) / 2.0;
     let mut z = -3.6;
     for side in sides {
         let list: Vec<&Army> = view
@@ -278,37 +283,19 @@ fn armies(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
         if list.is_empty() && side == Side::Neutral {
             continue;
         }
-        // Flow plates into rows, then centre each row.
-        let mut rows: Vec<Vec<(&Army, f32, f32)>> = vec![vec![]];
-        let mut used = 0.0;
-        for army in list {
-            let (w, d) = (army_board::SIZE.x, army_board::SIZE.y);
-            if used + w > max_w && !rows.last().unwrap().is_empty() {
-                rows.push(vec![]);
-                used = 0.0;
-            }
-            used += w + 0.6;
-            rows.last_mut().unwrap().push((army, w, d));
-        }
-        for row in rows {
-            if row.is_empty() {
-                continue;
-            }
-            let total: f32 = row.iter().map(|r| r.1).sum::<f32>() + 0.6 * (row.len() - 1) as f32;
-            let mut x = -total / 2.0;
-            let mut depth: f32 = 0.0;
-            for (army, w, d) in row {
+        for row in list.chunks(COLUMNS) {
+            for (col, army) in row.iter().enumerate() {
                 let flash = valid.contains(&army.id);
                 let border = flash.then(|| sp.ca.glow_mat.clone());
                 let look = PlateLook { border, click: flash, hits: None };
-                plate(root, sp, assets, view, army, Vec3::new(x + w / 2.0, 0.0, z + d / 2.0), &quad, look, labels);
-                x += w + 0.6;
-                depth = depth.max(d);
+                let x = left + col as f32 * (size.x + GAP) + size.x / 2.0;
+                plate(root, sp, assets, view, army, Vec3::new(x, 0.0, z + size.y / 2.0), &quad, look, labels);
             }
-            z += depth + 1.0;
+            z += size.y + 1.0;
         }
         z += 0.8;
     }
+    z
 }
 
 /// Unit indices for the two slots of a class: each type stays together, and

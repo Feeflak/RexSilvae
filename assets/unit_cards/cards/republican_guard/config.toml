@@ -13,8 +13,7 @@ faction = "cat_republic"
 [Stats]
 hp = 4
 supply = -1
-melee_dice = { silver = 2 }
-ranged_dice = {  }
+dice = { silver = 2 }
 
 [Recruit]
 food = 2

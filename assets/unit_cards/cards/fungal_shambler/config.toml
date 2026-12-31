@@ -13,8 +13,7 @@ faction = "zombie_fungus"
 [Stats]
 hp = 6
 supply = -1
-melee_dice = { bronze = 2 }
-ranged_dice = { silver = 1 }
+dice = { bronze = 2, silver = 1 }
 
 [Recruit]
 food = 3

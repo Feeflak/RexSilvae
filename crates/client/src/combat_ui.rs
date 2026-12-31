@@ -42,7 +42,7 @@ pub struct Draft {
     /// Tiles the retreating army may go to (flashed on the map).
     pub retreat: HashSet<HexCoord>,
     /// Damage clicks in order: (melee?, unit index).
-    hits: Vec<(bool, usize)>,
+    hits: Vec<usize>,
     /// The strike the hits belong to.
     strike: u64,
     /// The only possible assignment has been filled in for it.
@@ -93,24 +93,20 @@ fn find_army<'a>(view: &'a GameView, id: u64) -> Option<&'a Army> {
     targeting::find_army(&view.tiles, id).map(|(_, a)| a)
 }
 
-/// Remaining assignable melee / ranged and which units may take the next point.
-fn hit_state(view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, p: &PendingStrike, hits: &[(bool, usize)]) -> (i32, i32, i32, i32, Vec<usize>, bool) {
-    let Some(target) = find_army(view, p.target) else { return (0, 0, 0, 0, vec![], true) };
+/// Damage to assign, damage assigned, which units may take the next point, and
+/// whether the assignment is complete.
+fn hit_state(view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, p: &PendingStrike, hits: &[usize]) -> (i32, i32, Vec<usize>, bool) {
+    let Some(target) = find_army(view, p.target) else { return (0, 0, vec![], true) };
     let mut hp: Vec<i32> = target.units.iter().map(|u| u.hp).collect();
-    let total: i32 = hp.iter().map(|h| (*h).max(0)).sum();
-    let need_m = p.melee.min(total);
-    let need_r = p.ranged.min(total - need_m);
-    let mut got_m = 0;
-    let mut got_r = 0;
-    for (melee, i) in hits {
+    let need = p.damage.min(hp.iter().map(|h| (*h).max(0)).sum());
+    for i in hits {
         if let Some(h) = hp.get_mut(*i) {
             *h -= 1;
         }
-        if *melee { got_m += 1 } else { got_r += 1 }
     }
-    let melee_phase = got_m < need_m;
-    let shield = melee_phase && !p.exposed && target.units.iter().enumerate().any(|(i, u)| hp[i] > 0 && assets.unit_class(&u.config_id) == UnitClass::Melee);
-    let legal: Vec<usize> = if got_m >= need_m && got_r >= need_r {
+    let got = hits.len() as i32;
+    let shield = !p.exposed && target.units.iter().enumerate().any(|(i, u)| hp[i] > 0 && assets.unit_class(&u.config_id) == UnitClass::Melee);
+    let legal: Vec<usize> = if got >= need {
         vec![]
     } else {
         target
@@ -121,26 +117,23 @@ fn hit_state(view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, p: &
             .map(|(i, _)| i)
             .collect()
     };
-    (need_m, got_m, need_r, got_r, legal, got_m >= need_m && got_r >= need_r)
+    (need, got, legal, got >= need)
 }
 
-fn to_assignment(hits: &[(bool, usize)]) -> HitAssignment {
+fn to_assignment(hits: &[usize]) -> HitAssignment {
     let mut a = HitAssignment::default();
-    for (melee, i) in hits {
-        let list = if *melee { &mut a.melee } else { &mut a.ranged };
-        match list.iter_mut().find(|h| h.unit_index == *i) {
+    for i in hits {
+        match a.hits.iter_mut().find(|h| h.unit_index == *i) {
             Some(h) => h.damage += 1,
-            None => list.push(UnitHit { unit_index: *i, damage: 1 }),
+            None => a.hits.push(UnitHit { unit_index: *i, damage: 1 }),
         }
     }
     a
 }
 
 /// The automatic assignment, one entry per point of damage.
-fn auto_hits(target: &Army, p: &PendingStrike, assets: &AssetPack) -> Vec<(bool, usize)> {
-    let auto = auto_assign(target, p, assets);
-    let points = |melee: bool, list: Vec<UnitHit>| list.into_iter().flat_map(move |h| std::iter::repeat_n((melee, h.unit_index), h.damage as usize));
-    points(true, auto.melee).chain(points(false, auto.ranged)).collect()
+fn auto_hits(target: &Army, p: &PendingStrike, assets: &AssetPack) -> Vec<usize> {
+    auto_assign(target, p, assets).hits.into_iter().flat_map(|h| std::iter::repeat_n(h.unit_index, h.damage as usize)).collect()
 }
 
 fn send_strategy(net: &Net, army: u64, s: Strategy) {
@@ -224,13 +217,13 @@ fn combat_actions(mut actions: MessageReader<UiAction>, client: Res<Client>, net
             }
             UiAction::HitUnit(i) => {
                 let Some(p) = c.pending.as_ref().filter(|p| c.i_assign && wheels.ready(p)) else { continue };
-                let (need_m, got_m, _, _, legal, done) = hit_state(view, assets, p, &draft.hits);
+                let (_, _, legal, done) = hit_state(view, assets, p, &draft.hits);
                 if done {
                     toasts.write(Toast::info("All damage is assigned: press Confirm"));
                 } else if !legal.contains(i) {
-                    toasts.write(Toast::invalid("melee hits cannot reach ranged units while a melee unit stands"));
+                    toasts.write(Toast::invalid("ranged units cannot be hit while a melee unit stands"));
                 } else {
-                    draft.hits.push((got_m < need_m, *i));
+                    draft.hits.push(*i);
                     draft.version += 1;
                 }
             }
@@ -407,9 +400,9 @@ fn build_battle(
         Some((src, StratKind::Attack | StratKind::Ambush)) => enemies(view, c, src),
         _ => vec![],
     };
-    let strike = c.pending.as_ref().filter(|p| c.i_assign && wheels.ready(p)).map(|p| (p.target, hit_state(view, assets, p, &draft.hits).4));
+    let strike = c.pending.as_ref().filter(|p| c.i_assign && wheels.ready(p)).map(|p| (p.target, hit_state(view, assets, p, &draft.hits).2));
     let mut damage: Vec<(usize, i32)> = Vec::new();
-    for (_, i) in &draft.hits {
+    for i in &draft.hits {
         match damage.iter_mut().find(|(k, _)| k == i) {
             Some((_, d)) => *d += 1,
             None => damage.push((*i, 1)),
@@ -551,12 +544,12 @@ fn build_prompt(
 
     let strike = c.pending.as_ref().filter(|p| c.i_assign && wheels.ready(p)).map(|p| (p, hit_state(view, assets, p, &draft.hits)));
     let spinning = c.pending.as_ref().filter(|p| c.i_assign && !wheels.ready(p));
-    let prompt = if let Some((p, (need_m, got_m, need_r, got_r, ..))) = &strike {
+    let prompt = if let Some((p, (need, got, ..))) = &strike {
         let verb = if p.retaliation { "Retaliation" } else { "Strike" };
-        if need_m + need_r == 0 {
+        if *need == 0 {
             format!("{verb}: every wheel missed")
         } else {
-            format!("{verb}! Click units to assign damage: melee {got_m}/{need_m}, ranged {got_r}/{need_r}")
+            format!("{verb}! Click units to assign damage: {got}/{need}")
         }
     } else if let Some(p) = spinning {
         let verb = if p.retaliation { "Strike back" } else { "Your attack" };
@@ -595,9 +588,9 @@ fn build_prompt(
             .with_children(|b| {
                 b.spawn(txt(&fonts, format!("Battle at {} · round {}/{}{neutrals}", c.tile, c.round, c.max_rounds), 13.0, MUTED));
                 b.spawn(bold(&fonts, prompt, 17.0, GOLD));
-                if let Some((_, (need_m, _, need_r, _, _, done))) = strike {
+                if let Some((_, (need, _, _, done))) = strike {
                     b.spawn(Node { column_gap: px(10), ..default() }).with_children(|r| {
-                        if need_m + need_r == 0 {
+                        if need == 0 {
                             button(r, &fonts, "Continue", UiAction::HitConfirm, Color::srgb(0.65, 0.5, 0.15), 16.0);
                             return;
                         }

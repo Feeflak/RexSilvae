@@ -26,15 +26,14 @@ row_spacing = 2.3
 hover_scale = 1.4
 hover_lift = 0.8
 cascade = 0.25             # visible strip of each stacked unit card
-row_width = 20.0           # max width of a row of army plates
 
 [camera]
 map_distance = 13.0
 market_distance = 9.5
 deck_distance = 11.0
-army_distance = 12.0
+army_distance = 16.0
 min_distance = 4.0         # closest zoom
-max_distance = 28.0        # zooming out past this returns to the Overview
+max_distance = 40.0        # zooming out past this returns to the Overview
 pan_speed = 1.0
 zoom_speed = 1.0
 transition_time = 1.0      # higher = slower view changes

@@ -26,7 +26,7 @@ pub fn world(c: HexCoord) -> Vec3 {
 pub fn station_pos(v: View) -> Vec3 {
     match v {
         View::Market => Vec3::new(0.0, 0.0, -14.0),
-        View::Army => Vec3::new(-18.5, 0.0, 0.0),
+        View::Army => Vec3::new(-22.0, 0.0, 0.0),
         View::Deck => Vec3::new(18.0, 0.0, -2.0),
         View::Codex => Vec3::new(15.0, 0.0, 6.0),
         View::Combat => Vec3::new(0.0, 0.0, 22.0),
@@ -45,8 +45,9 @@ fn base_look(v: View) -> Vec3 {
 
 /// Views on the table that dragging moves between.
 const DRAG_VIEWS: [View; 4] = [View::Map, View::Market, View::Army, View::Deck];
-/// How far the drag can go: the whole table.
-const TABLE_MIN: Vec3 = Vec3::new(-32.0, 0.0, -28.0);
+/// How far the drag can go: the whole table. A long list of armies reaches
+/// further down.
+const TABLE_MIN: Vec3 = Vec3::new(-40.0, 0.0, -28.0);
 const TABLE_MAX: Vec3 = Vec3::new(32.0, 0.0, 16.0);
 /// How much nearer another station must be to take over (avoids flickering).
 const HANDOFF: f32 = 1.5;
@@ -70,6 +71,8 @@ pub struct CamRig {
     pub combat_tile: HexCoord,
     /// Depth of the column of army boards in the battle.
     pub battle_depth: f32,
+    /// World z where the list of armies ends.
+    pub army_bottom: f32,
     /// Look at the battle's tile on the map, to pick where to retreat.
     pub battle_map: bool,
     from: (Vec3, Vec3),
@@ -96,6 +99,7 @@ impl Default for CamRig {
             dists: HashMap::new(),
             combat_tile: HexCoord::CENTER,
             battle_depth: 7.0,
+            army_bottom: 0.0,
             battle_map: false,
             from: (Vec3::new(0.0, 40.0, 30.0), Vec3::ZERO),
             t: 1.0,
@@ -149,12 +153,28 @@ impl CamRig {
         let old = self.view;
         if !DRAG_VIEWS.contains(&old) {
             let off = self.offsets.entry(old).or_default();
-            *off = (*off + delta).clamp(Vec3::splat(-14.0), Vec3::splat(14.0));
+            // The column of battle boards can be longer than the usual reach.
+            let reach = Vec3::new(14.0, 14.0, (self.battle_depth / 2.0).max(14.0));
+            *off = (*off + delta).clamp(-reach, reach);
             return false;
         }
         let offset = self.offsets.get(&old).copied().unwrap_or(Vec3::ZERO);
-        let look = (base_look(old) + offset + delta).clamp(TABLE_MIN, TABLE_MAX);
-        let near = |v: View| base_look(v).distance(look);
+        let mut max = TABLE_MAX;
+        if old == View::Army {
+            max.z = self.army_bottom.max(TABLE_MAX.z);
+        }
+        let look = (base_look(old) + offset + delta).clamp(TABLE_MIN, max);
+        // The armies are a long strip rather than a spot, and only they reach
+        // below the table's usual edge.
+        let near = |v: View| {
+            let mut anchor = base_look(v);
+            if v == View::Army {
+                anchor.z = look.z.clamp(anchor.z, self.army_bottom.max(anchor.z));
+            } else if look.z > TABLE_MAX.z {
+                return f32::INFINITY;
+            }
+            anchor.distance(look)
+        };
         let nearest = DRAG_VIEWS.into_iter().min_by(|a, b| near(*a).total_cmp(&near(*b))).unwrap_or(old);
         let next = if near(nearest) + HANDOFF < near(old) { nearest } else { old };
         if next != old {
@@ -398,6 +418,16 @@ fn idle_orbit(time: Res<Time>, mut rig: ResMut<CamRig>, mut cam: Query<&mut Tran
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_army_list_can_be_scrolled_to_its_end() {
+        let mut rig = CamRig { view: View::Army, army_bottom: 40.0, ..default() };
+        for _ in 0..100 {
+            rig.pan(Vec3::Z);
+        }
+        assert_eq!(rig.view, View::Army);
+        assert!((rig.pose(View::Army).1.z - 40.0).abs() < 1e-3);
+    }
 
     #[test]
     fn dragging_reaches_every_station_without_a_jump() {

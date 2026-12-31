@@ -13,8 +13,7 @@ faction = "mole_guild"
 [Stats]
 hp = 4
 supply = -1
-melee_dice = { silver = 1 }
-ranged_dice = {  }
+dice = { silver = 1 }
 
 [Recruit]
 food = 2

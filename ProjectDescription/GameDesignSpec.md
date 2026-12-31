@@ -164,12 +164,12 @@ Node types are defined by folder (`assets/tiles/nodes/<type>/`), so adding a new
 
 ### 5.2 Unit types & stats
 Two unit classes:
-- **Melee:** high health, attacks with melee dice.
-- **Ranged:** lower health, attacks with ranged dice; **cannot be hit by enemy melee units while the defending army still has any living melee unit**, except when the defender chose **Regroup** (ranged exposed).
+- **Melee:** high health, holds the front line.
+- **Ranged:** lower health; **cannot be hit while their army still has any living melee unit**, except when the defender chose **Regroup** (ranged exposed).
 - **Supply units** count as ranged for targeting and provide positive `supply` to offset the army's negative supply.
 
 Unit stats (displayed at the bottom of the unit card so the army plate only needs the card + HP):
-`hp`, `supply` (usually negative; positive for supply units), `class` (`melee` | `ranged` | `supply`), `melee_dice`, `ranged_dice`, `recruit_cost`, `tier`.
+`hp`, `supply` (usually negative; positive for supply units), `class` (`melee` | `ranged` | `supply`), `dice`, `recruit_cost`, `tier`.
 Higher tiers cost more (food → wood → metal → steel) and consume more supply. The cheapest units (e.g. Rat Militia) cost only Food.
 
 ### 5.3 Army plate UI
@@ -195,8 +195,7 @@ class = "melee"                   # melee | ranged | supply
 [Stats]
 hp = 3
 supply = -1
-melee_dice = { bronze = 2 }       # <wheel_id> = count
-ranged_dice = {}
+dice = { bronze = 2 }             # <wheel_id> = count
 
 [Recruit]
 food = 2
@@ -223,7 +222,7 @@ Every attack is one spin of a **wheel of fortune** with six fields. There are on
 | `silver` | Silver Wheel | `[0,0,1,1,2,2]` | 1.0 |
 | `gold` | Gold Wheel | `[0,1,1,2,2,3]` | 1.5 |
 
-They are defined in `assets/dice/<id>/config.toml` (name, color, faces, description); units list wheel IDs and counts in `melee_dice` / `ranged_dice`.
+They are defined in `assets/dice/<id>/config.toml` (name, color, faces, description); units list wheel IDs and counts in `dice`.
 
 The server rolls every outcome when the strike is made. The attacker reveals it by pressing **Spin** once per wheel; several wheels can turn at the same time, everyone watches them, and damage is assigned only after all of them have been spun.
 
@@ -231,8 +230,8 @@ The server rolls every outcome when the strike is made. The attacker reveals it 
 A dedicated **Wheel Codex** view shows the three wheels, their average damage and which units spin them.
 
 ### 6.3 Spinning & damage assignment
-1. For each attacking army activation: the **melee wheels come first**; sum their stars, and the attacker assigns **each point of damage to enemy units of choice** (respecting targeting restrictions and remaining HP; excess damage is discarded, not carried over).
-2. Then the **ranged wheels**, whose damage is assigned the same way.
+1. For each attacking army activation: all wheels are spun and their stars summed into one damage total (there is a single damage type).
+2. The attacker assigns **each point of damage to enemy units of choice** (respecting targeting restrictions and remaining HP; excess damage is discarded, not carried over).
 3. The wheels of the current strike stay on the right side of the Combat view; a strike in which every wheel misses still has to be spun and confirmed.
 4. Damage is applied to the target army's unit HP; a unit at 0 HP is destroyed and removed.
 
@@ -359,9 +358,9 @@ At the beginning of **each combat round**, both sides of the 1v1 secretly select
 | Strategy | Supply cost | Effect |
 |---|---|---|
 | **Defense** | 0.5 × army supply cost, rounded up | Takes no offensive action; **retaliates once** when attacked this combat round. |
-| **Attack** | 1 × army supply cost | Strikes the enemy (melee dice then ranged dice); defender retaliates if it chose Defense/Attack and Ambush did not cancel it. |
+| **Attack** | 1 × army supply cost | Strikes the enemy (all wheels, one damage total); defender retaliates if it chose Defense/Attack and Ambush did not cancel it. |
 | **Ambush** | 1.5 × army supply cost | Strikes **before Attack damage** in the combat round; if the defender chose Defense, its retaliation is cancelled. |
-| **Regroup** | 0 | Gains the army's supply income once more, up to `max_stock` (neutrals recover at least one attack); **cannot attack or retaliate**; enemy melee may hit your ranged units this combat round. |
+| **Regroup** | 0 | Gains the army's supply income once more, up to `max_stock` (neutrals recover at least one attack); **cannot attack or retaliate**; your ranged units can be hit past your melee units this combat round. |
 | **Retreat** | 0 | Declared during strategy selection; army leaves to an adjacent friendly/neutral tile before strikes, forfeiting control. |
 
 **Insufficient supply:** if an army cannot pay its chosen strategy's cost, that order is refused and the player chooses another card (nothing is chosen automatically).
@@ -369,7 +368,7 @@ At the beginning of **each combat round**, both sides of the 1v1 secretly select
 **Activation order:** armies act in **tile-entry order, with armies that were already on the tile before the combat began acting first**. Each army executes its revealed strategy **once per combat round**:
 1. Retreats execute first (they are declared during strategy selection).
 2. Ambush strikes resolve before Attack strikes, pre-empting the queue for **damage ordering only** (activation still happens in queue order).
-3. On an Attack/Ambush activation: spend supply → roll melee dice, assign melee damage → roll ranged dice, assign ranged damage (targeting rules apply unless defender chose Regroup). If the defender's strategy is Defense, it **retaliates immediately** (melee then ranged) as its action for this round — unless the attacker chose Ambush, which cancels that retaliation. If the defender chose Attack/Ambush, it resolves on its own activation instead.
+3. On an Attack/Ambush activation: spend supply → roll all dice → assign the damage (targeting rules apply unless defender chose Regroup). If the defender's strategy is Defense, it **retaliates immediately** as its action for this round — unless the attacker chose Ambush, which cancels that retaliation. If the defender chose Attack/Ambush, it resolves on its own activation instead.
 4. On a Defense activation: pay its 0.5 × supply cost **once** (if it has not already paid it by retaliating earlier in this combat round), take no offensive action. Its action is consumed when it retaliates.
 5. On a Regroup activation: replenish supply, no attack, no retaliation, ranged exposed.
 

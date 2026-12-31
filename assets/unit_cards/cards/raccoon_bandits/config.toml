@@ -13,8 +13,7 @@ faction = "raccoons"
 [Stats]
 hp = 3
 supply = -1
-melee_dice = { bronze = 2 }
-ranged_dice = {  }
+dice = { bronze = 2 }
 
 [Recruit]
 food = 2

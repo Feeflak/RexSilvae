@@ -223,16 +223,14 @@ fn unit_stats(c: &mut ChildSpawnerCommands, fonts: &Fonts, icons: &Icons, assets
             }
             v.spawn(bold(fonts, format!("{:+}", u.stats.supply), 14.0 * s, Color::srgb(0.8, 0.65, 1.0)));
         });
-        for (map, melee) in [(&u.stats.melee_dice, true), (&u.stats.ranged_dice, false)] {
-            for (die, n) in map {
-                die_chip(r, fonts, assets, die, *n, melee, 18.0 * s);
-            }
+        for (die, n) in &u.stats.dice {
+            die_chip(r, fonts, assets, die, *n, 18.0 * s);
         }
     });
 }
 
-/// A small chip in the wheel's colour with a count: square melee, round ranged.
-pub fn die_chip(parent: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, die: &str, n: i32, melee: bool, size: f32) {
+/// A small chip in the wheel's colour with a count.
+pub fn die_chip(parent: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, die: &str, n: i32, size: f32) {
     let color = assets.dice.get(die).map(|d| hex_color(&d.required.color)).unwrap_or(MUTED);
     parent
         .spawn((
@@ -242,7 +240,7 @@ pub fn die_chip(parent: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &Asset
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 border: UiRect::all(px(1.5)),
-                border_radius: BorderRadius::all(px(if melee { 3.0 } else { size / 2.0 })),
+                border_radius: BorderRadius::all(px(size / 2.0)),
                 padding: UiRect::horizontal(px(2)),
                 ..default()
             },
@@ -499,10 +497,8 @@ fn unit_chip(r: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, u:
         if !compact {
             if let Some(cfg) = cfg {
                 c.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(2), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|d| {
-                    for (map, melee) in [(&cfg.stats.melee_dice, true), (&cfg.stats.ranged_dice, false)] {
-                        for (die, n) in map {
-                            die_chip(d, fonts, assets, die, *n, melee, 11.0);
-                        }
+                    for (die, n) in &cfg.stats.dice {
+                        die_chip(d, fonts, assets, die, *n, 11.0);
                     }
                 });
             }

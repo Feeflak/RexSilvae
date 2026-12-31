@@ -13,8 +13,7 @@ faction = ""
 [Stats]
 hp = 5
 supply = 2
-melee_dice = { bronze = 1 }
-ranged_dice = {  }
+dice = { bronze = 1 }
 
 [Recruit]
 wood = 3
