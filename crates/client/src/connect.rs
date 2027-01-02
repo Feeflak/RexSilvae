@@ -228,6 +228,7 @@ fn lobby_actions(
                 *nets = Net::default();
                 client.lobby = None;
                 client.status = "Left the lobby".into();
+                crate::show_in_url(None);
                 next.set(Screen::Connect);
             }
             _ => {}

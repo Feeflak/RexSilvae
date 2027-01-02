@@ -187,6 +187,37 @@ fn parse_args() -> Args {
     Args { server: host, lobby: get("lobby"), autoconnect: !name.is_empty(), name }
 }
 
+/// Keep the page address pointing at the current seat, so that reloading or
+/// bookmarking it comes back to the same game. `None` = not in a lobby.
+#[cfg(target_arch = "wasm32")]
+pub fn show_in_url(seat: Option<(&str, &str)>) {
+    let update = || -> Option<()> {
+        let window = web_sys::window()?;
+        let location = window.location();
+        let params = web_sys::UrlSearchParams::new_with_str(&location.search().ok()?).ok()?;
+        match seat {
+            Some((lobby, name)) => {
+                params.set("lobby", lobby);
+                params.set("name", name);
+            }
+            None => {
+                params.delete("lobby");
+                params.delete("name");
+            }
+        }
+        let query = String::from(params.to_string());
+        let path = location.pathname().ok()?;
+        let url = if query.is_empty() { path } else { format!("{path}?{query}") };
+        window.history().ok()?.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&url)).ok()
+    };
+    if update().is_none() {
+        warn!("could not update the page address");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn show_in_url(_seat: Option<(&str, &str)>) {}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn parse_args() -> Args {
     let mut args = Args {
@@ -302,6 +333,7 @@ fn net_system(
     mut toasts: MessageWriter<Toast>,
     mut next: ResMut<NextState<Screen>>,
     screen: Res<State<Screen>>,
+    form: Res<connect::ConnectForm>,
 ) {
     for ev in net.drain() {
         match ev {
@@ -312,6 +344,7 @@ fn net_system(
                     client.assets = Some(Arc::new(assets));
                     client.me = player_id;
                     client.lobby_code = lobby_code.clone();
+                    show_in_url(Some((&lobby_code, form.name.trim())));
                     client.status = format!("Connected to lobby {lobby_code}");
                     client.last_notification = 0;
                 }
