@@ -1,12 +1,9 @@
 [Required]
 title = "Mushroom Glade"
 ring = [1, 2]
-weight = 3
+weight = 2
 color = "#8c7a5b"
 ilustration = "./ilustration.png"
 
 [Nodes]
 mushroom_field = 1
-
-[Neutrals]
-crow_bandits = 1

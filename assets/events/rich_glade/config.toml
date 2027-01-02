@@ -1,7 +1,7 @@
 [Required]
 title = "Rich Glade"
 description = "Sunlight, clover and fat bumblebees."
-ring = [2, 3]
+levels = [1]
 weight = 3
 
 [[Option]]
@@ -12,9 +12,9 @@ reward = { wood = 4, food = 2 }
 [[Option]]
 label = "Press deeper"
 cost = { ap = 1, food = 2 }
-reward = { metal = 3 }
+reward = { metal = 2 }
 draw = 1
-spawn_neutrals = { wolf_pack = 2 }
+spawn_guards = { wild_boar = 1 }
 
 [[Option]]
 label = "Just rest"

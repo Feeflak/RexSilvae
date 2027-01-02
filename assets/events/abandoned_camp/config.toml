@@ -1,7 +1,7 @@
 [Required]
 title = "Abandoned Camp"
 description = "Cold ashes, torn tents — and someone left in a hurry."
-ring = [2, 3]
+levels = [1]
 weight = 3
 
 [[Option]]
@@ -12,8 +12,8 @@ reward = { food = 3 }
 label = "Search thoroughly"
 cost = { food = 1 }
 reward = { wood = 2, metal = 1 }
-spawn_neutrals = { wolf_pack = 1 }
-description = "The noise draws a wolf pack."
+spawn_guards = { grey_wolf = 1 }
+description = "The noise draws another wolf."
 
 [[Option]]
 label = "Leave it be"

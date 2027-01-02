@@ -1,6 +1,6 @@
 [Required]
 title = "Greedy Raccoons"
-description = "Masked merchants who trade in salt. Few action points, but everything is for sale — including your own hand."
+description = "Masked scavengers who find 1 extra salt on every tile they gather. Few action points, but everything is for sale, including your own hand."
 start_tile = "raccoon_den"
 accent = "#323f69"
 ilustration = "./ilustration.png"
@@ -8,18 +8,17 @@ ilustration = "./ilustration.png"
 [Palace]
 title = "The Glittering Trash Heap"
 ap = 2
-food = 3
 
 [Start]
 food = 4
 wood = 3
-salt = 10
+salt = 6
 
 [Settings]
 draw_per_round = 5
 
 [StartingDeck]
-cards = { scout_the_woods = 2, march = 1, forage = 1, trade_caravan = 2, claim_land = 1, salt_for_time = 2, midnight_pawn_shop = 1, dig_salt_mine = 1, sticky_fingers = 1 }
+cards = { march = 4, salt_for_time = 1, midnight_pawn_shop = 1, sticky_fingers = 1, dig_salt_mine = 1, forage = 1, search_the_ruins = 1, trade_caravan = 2 }
 
-[StartingArmy]
-units = { raccoon_bandits = 3, badger_baggage = 1 }
+[Hooks]
+gather_bonus = { salt = 1 }

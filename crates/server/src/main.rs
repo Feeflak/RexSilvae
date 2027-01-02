@@ -42,6 +42,7 @@ struct Lobby {
 struct LobbyPlayerSlot {
     name: String,
     faction: Option<String>,
+    class: Option<String>,
 }
 
 impl Lobby {
@@ -86,13 +87,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind(format!("{bind}:{port}")).await?;
     println!("Rex Silvae server listening on http://{}", listener.local_addr()?);
     println!(
-        "Assets: {} — {} factions, {} tiles, {} action / {} unit / {} building cards, {} events",
+        "Assets: {} — {} factions, {} tiles, {} action cards, {} items, {} heroes, {} ruins, {} events",
         assets_path.display(),
         assets.factions.len(),
         assets.tiles.len(),
         assets.action_cards.len(),
-        assets.unit_cards.len(),
-        assets.building_cards.len(),
+        assets.items.len(),
+        assets.heroes.len(),
+        assets.ruins.len(),
         assets.events.len()
     );
 
@@ -351,7 +353,7 @@ impl Server {
                     let players = state
                         .players
                         .iter()
-                        .map(|p| LobbyPlayerSlot { name: p.name.clone(), faction: Some(p.faction.clone()) })
+                        .map(|p| LobbyPlayerSlot { name: p.name.clone(), faction: Some(p.faction.clone()), class: Some(p.class.clone()) })
                         .collect();
                     let settings = LobbySettings {
                         map_radius: state.settings.map_radius,
@@ -425,7 +427,7 @@ impl Server {
                 if lobby.players.len() >= 6 {
                     return Err("the lobby is full (6 players)".into());
                 }
-                lobby.players.push(LobbyPlayerSlot { name: name.to_string(), faction: None });
+                lobby.players.push(LobbyPlayerSlot { name: name.to_string(), faction: None, class: None });
                 lobby.players.len() - 1
             }
         };
@@ -463,6 +465,16 @@ impl Server {
                     Ok(())
                 }
             }
+            ClientMessage::ChooseClass(c) => {
+                if lobby.state.is_some() {
+                    Err("the game has already started".into())
+                } else if !assets.starter_classes().any(|(id, _)| *id == c) {
+                    Err(format!("{c} is not a starting class"))
+                } else {
+                    lobby.players[player].class = Some(c);
+                    Ok(())
+                }
+            }
             ClientMessage::UpdateSettings(s) => {
                 if player != 0 {
                     Err("only the host can change settings".into())
@@ -493,9 +505,11 @@ impl Server {
                     ClientMessage::SubmitTurn(a) => state.submit_turn(player, a, &assets),
                     ClientMessage::RetractTurn => state.retract_turn(player),
                     ClientMessage::ChooseEventOption(i) => state.choose_event_option(player, i, &assets),
-                    ClientMessage::SubmitStrategy { army_id, strategy } => state.submit_strategy(player, army_id, strategy, &assets),
+                    ClientMessage::MoveItem { item, hero } => state.move_item(player, item, hero, &assets),
+                    ClientMessage::SubmitOrder { hero, order } => state.submit_order(player, hero, order, &assets),
                     ClientMessage::SpinWheel(i) => state.spin_wheel(player, i),
-                    ClientMessage::AssignHits(h) => state.assign_hits(player, h, &assets),
+                    ClientMessage::ResolveStrike => state.resolve_strike(player, &assets),
+                    ClientMessage::AbsorbHit { item } => state.absorb_hit(player, item, &assets),
                     _ => Ok(()),
                 },
             },
@@ -525,7 +539,7 @@ impl Server {
                         .players
                         .iter()
                         .enumerate()
-                        .map(|(i, p)| LobbyPlayer { name: p.name.clone(), faction: p.faction.clone(), connected: connected[i] })
+                        .map(|(i, p)| LobbyPlayer { name: p.name.clone(), faction: p.faction.clone(), class: p.class.clone(), connected: connected[i] })
                         .collect(),
                     settings: lobby.settings.clone(),
                 }),
@@ -596,13 +610,23 @@ fn start_game(lobby: &mut Lobby, assets: &AssetPack) {
             lobby.players[i].faction = Some(pick);
         }
     }
+    // Players who did not choose get different classes.
+    let classes: Vec<String> = assets.starter_classes().map(|(id, _)| id.clone()).collect();
+    for i in 0..lobby.players.len() {
+        if lobby.players[i].class.is_none() {
+            let used: Vec<String> = lobby.players.iter().filter_map(|p| p.class.clone()).collect();
+            let pick = classes.iter().find(|c| !used.contains(c)).unwrap_or(&classes[i % classes.len()]).clone();
+            lobby.players[i].class = Some(pick);
+        }
+    }
     let mut settings = Settings::from_rules(assets);
     settings.map_radius = lobby.settings.map_radius;
     settings.win_points = lobby.settings.win_points;
     settings.animation_speed = lobby.settings.animation_speed;
     let names = lobby.players.iter().map(|p| p.name.clone()).collect();
     let factions = lobby.players.iter().map(|p| p.faction.clone().unwrap()).collect();
-    let state = GameState::new(settings, names, factions, assets, rand_seed());
+    let classes = lobby.players.iter().map(|p| p.class.clone().unwrap()).collect();
+    let state = GameState::new(settings, names, factions, classes, assets, rand_seed());
     if let Err(e) = state.save_file(&lobby.state_path) {
         eprintln!("failed to save {}: {e}", lobby.state_path.display());
     }
@@ -675,7 +699,7 @@ code{background:#0f1712;padding:.2rem .5rem;border-radius:7px;color:var(--gold)}
     <button onclick="createLobby()">Create a new game</button>
     <div class="row grow"><input id="code" class="grow" maxlength="6" placeholder="Lobby code" style="text-transform:uppercase"><button class="alt" onclick="joinCode()">Join</button></div>
   </div>
-  <p class="muted">Everyone on the same network opens <code id="addr"></code> in a browser. Pick a faction in the game lobby; the host presses Start.</p>
+  <p class="muted">Everyone on the same network opens <code id="addr"></code> in a browser. Pick a faction and a hero in the game lobby; the host presses Start.</p>
 </div>
 <h2>Games on this server</h2><div id="list"></div>
 </main>

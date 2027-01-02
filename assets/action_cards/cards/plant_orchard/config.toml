@@ -1,0 +1,22 @@
+[Required]
+title = "Plant an Orchard"
+description = "Add Berry Bushes (1 <food> per round) to a tile where one of your heroes stands. Gets <destroyed> after use."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+view = "map"
+flavor = "For the grandchildren. Or whoever gets here first."
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 1
+wood = 1
+
+[Effect]
+add_node = "berry_bushes"
+destroy_itself = true
+
+[Buy]
+food = 2

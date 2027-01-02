@@ -1,0 +1,17 @@
+[Required]
+title = "Small Toolbox"
+slot = "utility"
+uses = 2
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5f8a4f"
+flavor = "One screwdriver, many hopes."
+copies = 2
+
+[[Action]]
+name = "Quick Fix"
+target = "friend"
+repair = 2
+
+[Buy]
+wood = 3

@@ -1,0 +1,17 @@
+[Required]
+title = "Penicillin"
+slot = "utility"
+uses = 2
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5f8a4f"
+flavor = "The mold is on your side."
+copies = 2
+
+[[Action]]
+name = "Treat"
+target = "friend"
+clear = ["infection"]
+
+[Buy]
+food = 2

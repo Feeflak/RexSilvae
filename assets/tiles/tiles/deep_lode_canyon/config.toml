@@ -7,7 +7,3 @@ ilustration = "./ilustration.png"
 
 [Nodes]
 deep_lode = 1
-iron_seam = 1
-
-[Neutrals]
-bandit_warband = 1

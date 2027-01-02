@@ -1,0 +1,20 @@
+[Required]
+title = "Meditation Book"
+slot = "secondary"
+uses = 5
+classes = ["berserk"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#3f6f8f"
+flavor = "Chapter one: stop shouting."
+copies = 1
+
+[[Action]]
+name = "Breathe"
+target = "self"
+consume = { effect = "strength", times = 2 }
+apply = { stunned = 2 }
+
+[Buy]
+food = 3
+wood = 1

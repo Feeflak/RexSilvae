@@ -3,7 +3,7 @@
 //! on a thin card mesh that lies on the table, sits in the market rows, or is
 //! held in the hand.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
@@ -16,7 +16,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::PrimaryWindow;
 use rexsilvae_shared::types::CardKind;
 
-use crate::cards::{BOARD_H, BOARD_W, BoardFace, CARD_H, CARD_W, CardLook, Ctx, OrderFace, spawn_board, spawn_card, spawn_order};
+use crate::cards::{BOARD_H, BOARD_W, BoardFace, CARD_H, CARD_W, Ctx, OrderFace, spawn_board, spawn_card, spawn_order};
 use crate::theme::*;
 use crate::Client;
 
@@ -112,8 +112,16 @@ fn rounded_frame(size: Vec2, radius: f32, width: f32) -> Mesh {
 pub struct CardKey {
     pub kind: CardKind,
     pub id: String,
-    /// Show the market price on the face (market action cards).
+    /// Show the market price on the face.
     pub price: bool,
+    /// Durability left, for an item somebody owns.
+    pub uses: Option<i32>,
+}
+
+impl CardKey {
+    pub fn action(id: &str) -> Self {
+        Self { kind: CardKind::Action, id: id.to_string(), price: false, uses: None }
+    }
 }
 
 /// Anything drawn once into a texture by an offscreen camera.
@@ -124,11 +132,22 @@ enum FaceKey {
     Order(OrderFace),
 }
 
+impl FaceKey {
+    /// Faces that change all the time during a game; only the latest are kept.
+    fn is_transient(&self) -> bool {
+        !matches!(self, FaceKey::Card(CardKey { uses: None, .. }))
+    }
+}
+
+const MAX_TRANSIENT: usize = 96;
+
 #[derive(Resource, Default)]
 pub struct CardTextures {
     map: HashMap<FaceKey, Handle<Image>>,
     pending: Vec<(FaceKey, Handle<Image>)>,
     mats: HashMap<(AssetId<Image>, bool), Handle<StandardMaterial>>,
+    /// Transient faces, oldest first.
+    transient: VecDeque<FaceKey>,
     /// Texture pixels per card layout pixel, chosen from the screen size.
     scale: Option<f32>,
     /// Faces read back from the GPU, waiting to replace their render targets.
@@ -196,7 +215,7 @@ fn setup_card_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, m
     let unlit = |c: Color| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, cull_mode: None, ..default() };
     let mut pile_mats = HashMap::new();
     let mut back_mats = HashMap::new();
-    for (k, folder, c) in [(CardKind::Action, "action_cards", "#3b5a40"), (CardKind::Unit, "unit_cards", "#6a3b3b"), (CardKind::Building, "building_cards", "#3b4a7a")] {
+    for (k, folder, c) in [(CardKind::Action, "action_cards", "#3b5a40"), (CardKind::Item, "item_cards", "#3b4a7a"), (CardKind::Hero, "hero_cards", "#6a3b3b")] {
         let material = mats.add(StandardMaterial { base_color: hex_color(c), unlit: true, ..default() });
         if let Some(path) = root.art(folder, "reverse_art.png") {
             let back = load_smooth(&mut commands, &server, path);
@@ -244,6 +263,16 @@ impl CardTextures {
         image.data.iter_mut().for_each(|d| d.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&paper)));
         image.sampler = smooth_sampler();
         let h = images.add(image);
+        if key.is_transient() {
+            self.transient.push_back(key.clone());
+            if self.transient.len() > MAX_TRANSIENT {
+                // Whatever still shows the old face keeps its own handle to it.
+                if let Some(old) = self.transient.pop_front().and_then(|k| self.map.remove(&k)) {
+                    self.mats.remove(&(old.id(), false));
+                    self.mats.remove(&(old.id(), true));
+                }
+            }
+        }
         self.map.insert(key.clone(), h.clone());
         self.pending.push((key, h.clone()));
         h
@@ -343,7 +372,7 @@ impl Spawn3d<'_> {
             .id()
     }
 
-    /// An army board lying flat, `size` world units, as a child.
+    /// A hero board lying flat, `size` world units, as a child.
     pub fn board(&mut self, parent: &mut ChildSpawnerCommands, face: BoardFace, size: Vec2, mesh: Handle<Mesh>) {
         let tex = self.tex.face_texture(self.images, FaceKey::Board(face));
         let mat = self.tex.material(self.mats, &tex, false);
@@ -421,7 +450,7 @@ fn start_render_jobs(
             .spawn((Node { width: px(size.x * scale), height: px(size.y * scale), ..default() }, UiTargetCamera(cam), BackgroundColor(Color::NONE)))
             .with_children(|r| match &key {
                 FaceKey::Card(key) => {
-                    spawn_card(r, &mut ctx, key.kind, &key.id, CardLook { scale, show_price: key.price, ..default() }, ());
+                    spawn_card(r, &mut ctx, key.kind, &key.id, scale, key.price, key.uses);
                 }
                 FaceKey::Board(face) => spawn_board(r, &mut ctx, face, scale),
                 FaceKey::Order(face) => spawn_order(r, &mut ctx, face, scale),

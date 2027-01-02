@@ -1,12 +1,9 @@
 [Required]
 title = "Salt Flats"
 ring = [2, 3]
-weight = 2
+weight = 1
 color = "#c9c3a8"
 ilustration = "./ilustration.png"
 
 [Nodes]
 salt_lick = 1
-
-[Neutrals]
-wolf_pack = 1

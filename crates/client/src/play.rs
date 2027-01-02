@@ -1,13 +1,13 @@
-//! Playing a card: pick it, then pick each required target (market card, army,
+//! Playing a card: pick it, then pick each required target (market card, hero,
 //! tile, hand cards, opponent). Only valid targets flash; the camera moves to the
-//! view the step needs.
+//! view the step needs. Also exchanging items between heroes and the stash.
 
 use bevy::prelude::*;
-use rexsilvae_shared::assets::{AssetPack, CardPick, TileTarget, market_targets};
+use rexsilvae_shared::assets::{AssetPack, CardPick, TileTarget};
 use rexsilvae_shared::protocol::ClientMessage;
 use rexsilvae_shared::state::{GameView, MarketPick, PlayAction, TurnAction};
 use rexsilvae_shared::targeting;
-use rexsilvae_shared::types::{CardKind, HexCoord, Phase, Resources, Side};
+use rexsilvae_shared::types::{CardKind, Hero, HexCoord, ItemInstance, Phase, Resources, Side};
 
 use crate::board::Highlights;
 use crate::camera::CamRig;
@@ -25,7 +25,7 @@ pub struct Selection {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Step {
     Market(Option<CardKind>),
-    Army { on_land: bool },
+    Hero,
     Tile(TileTarget, i32),
     Cards(CardPick),
     Opponent,
@@ -37,6 +37,8 @@ pub struct Play {
     pub sel: Option<Selection>,
     /// Tile clicked outside of targeting (info popup).
     pub inspect_tile: Option<HexCoord>,
+    /// Item being handed to a hero or to the stash.
+    pub equip: Option<u64>,
 }
 
 pub struct PlayPlugin;
@@ -52,7 +54,7 @@ pub fn affordable(view: &GameView, cost: &Resources) -> bool {
     view.players[view.for_player].resources.can_pay(cost)
 }
 
-pub fn compute_step(sel: &Selection, assets: &AssetPack, view: &GameView) -> Step {
+pub fn compute_step(sel: &Selection, assets: &AssetPack) -> Step {
     let Some(card) = assets.card(&sel.config_id) else { return Step::Ready };
     let e = &card.parsed.effect;
     let needs = e.targets();
@@ -62,28 +64,12 @@ pub fn compute_step(sel: &Selection, assets: &AssetPack, view: &GameView) -> Ste
             return Step::Market(spec.kind);
         }
     }
-    let (mut need_army, mut on_land, mut tile_kind) = (needs.army, false, needs.tile);
-    if let Some(m) = &a.market {
-        let (army, tile) = market_targets(m.kind);
-        if army {
-            need_army = true;
-            on_land = true;
-        }
-        if tile.is_some() {
-            tile_kind = tile;
-        }
+    if needs.hero && a.hero.is_none() {
+        return Step::Hero;
     }
-    if need_army && a.army.is_none() {
-        return Step::Army { on_land };
-    }
-    if let Some(k) = tile_kind {
+    if let Some(k) = needs.tile {
         if a.tile.is_none() {
-            let reach = match k {
-                TileTarget::MoveDestination => e.move_tiles.unwrap_or(1),
-                TileTarget::Explore => e.explore.unwrap_or(1),
-                _ => 0,
-            };
-            return Step::Tile(k, reach);
+            return Step::Tile(k, e.move_tiles.unwrap_or(1));
         }
     }
     if let Some(pick) = needs.cards {
@@ -91,21 +77,31 @@ pub fn compute_step(sel: &Selection, assets: &AssetPack, view: &GameView) -> Ste
             return Step::Cards(pick);
         }
     }
-    let _ = view;
     if needs.opponent && a.opponent.is_none() {
         return Step::Opponent;
     }
     Step::Ready
 }
 
-pub fn valid_armies(view: &GameView, on_land: bool) -> Vec<u64> {
-    let me = view.for_player;
-    let list = if on_land { targeting::armies_on_own_land(&view.tiles, me) } else { targeting::own_armies(&view.tiles, me) };
-    list.into_iter().map(|(id, _)| id).collect()
+pub fn valid_heroes(view: &GameView) -> Vec<u64> {
+    targeting::own_heroes(&view.tiles, view.for_player).into_iter().map(|(id, _)| id).collect()
 }
 
-pub fn valid_tiles(view: &GameView, assets: &AssetPack, sel: &Selection, kind: TileTarget, reach: i32) -> Vec<HexCoord> {
-    targeting::tile_targets(&view.tiles, view.for_player, kind, sel.action.army, reach, assets)
+pub fn valid_tiles(view: &GameView, sel: &Selection, kind: TileTarget, reach: i32) -> Vec<HexCoord> {
+    targeting::tile_targets(&view.tiles, view.for_player, kind, sel.action.hero, reach)
+}
+
+/// One of my items, and the hero carrying it.
+pub fn my_item(view: &GameView, uid: u64) -> Option<(&ItemInstance, Option<u64>)> {
+    let me = Side::Player(view.for_player);
+    let worn = view.tiles.values().flat_map(|t| &t.heroes).filter(|h| h.owner == me).find_map(|h| h.item(uid).map(|i| (i, Some(h.id))));
+    worn.or_else(|| view.me.stash.iter().find(|i| i.uid == uid).map(|i| (i, None)))
+}
+
+/// Could the item being exchanged go to this hero?
+pub fn can_equip(view: &GameView, assets: &AssetPack, play: &Play, hero: &Hero) -> bool {
+    let Some((item, holder)) = play.equip.and_then(|uid| my_item(view, uid)) else { return false };
+    hero.owner == Side::Player(view.for_player) && holder != Some(hero.id) && assets.item(&item.config_id).is_some_and(|i| i.fits_class(&hero.config_id))
 }
 
 /// How many cards the current pick needs (min, max).
@@ -130,13 +126,13 @@ pub fn step_hint(step: Step, sel: &Selection, view: &GameView, assets: &AssetPac
     match step {
         Step::Market(None) => format!("{title}: choose a card in the market"),
         Step::Market(Some(k)) => format!("{title}: choose a {} card in the market", k.as_str()),
-        Step::Army { on_land: true } => format!("{title}: choose one of your armies standing on your land"),
-        Step::Army { .. } => format!("{title}: choose one of your armies (flashing banners)"),
-        Step::Tile(TileTarget::MoveDestination, r) => format!("{title}: choose a revealed tile up to {r} away"),
-        Step::Tile(TileTarget::Explore, r) => format!("{title}: choose a face-down tile within {r} of your land or armies"),
-        Step::Tile(TileTarget::Integrate, _) => format!("{title}: choose a tile to integrate"),
-        Step::Tile(TileTarget::Build, _) => format!("{title}: choose one of your tiles with a free building slot"),
-        Step::Tile(TileTarget::OwnTile, _) => format!("{title}: choose one of your tiles"),
+        Step::Hero => format!("{title}: choose one of your heroes (flashing banners)"),
+        Step::Tile(TileTarget::MoveDestination, r) => format!("{title}: choose a tile up to {r} steps away"),
+        Step::Tile(TileTarget::Ruin, _) if valid_tiles(view, sel, TileTarget::Ruin, 1).is_empty() => {
+            format!("{title}: none of your heroes stands on an unexplored ruin")
+        }
+        Step::Tile(TileTarget::Ruin, _) => format!("{title}: choose the ruin to explore"),
+        Step::Tile(TileTarget::HeroTile, _) => format!("{title}: choose a tile where one of your heroes stands"),
         Step::Cards(pick) => {
             let (lo, hi) = card_pick_bounds(pick, view, sel);
             let n = sel.action.cards.len();
@@ -154,21 +150,15 @@ pub fn step_hint(step: Step, sel: &Selection, view: &GameView, assets: &AssetPac
     }
 }
 
-/// The view a card opens. Recruits are placed on the map, as when buying units
-/// from the market, whatever the card's config says.
+/// The view a card opens.
 fn card_view(assets: &AssetPack, config_id: &str) -> Option<View> {
-    let card = assets.card(config_id)?;
-    if card.parsed.effect.recruit.is_some() {
-        return Some(View::Map);
-    }
-    card.required.view.as_deref().and_then(View::from_card)
+    assets.card(config_id)?.required.view.as_deref().and_then(View::from_card)
 }
 
-fn step_view(step: Step, card_view: Option<View>) -> Option<View> {
+fn step_view(step: Step) -> Option<View> {
     match step {
         Step::Market(_) => Some(View::Market),
-        Step::Army { .. } => Some(if card_view == Some(View::Army) { View::Army } else { View::Map }),
-        Step::Tile(..) => Some(View::Map),
+        Step::Hero | Step::Tile(..) => Some(View::Map),
         Step::Cards(CardPick::Destroy(_)) => Some(View::Deck),
         _ => None,
     }
@@ -188,7 +178,7 @@ fn play_actions(
     let before = play.sel.clone();
     for a in actions.read() {
         let in_turn = view.phase == Phase::Turn;
-        let step = play.sel.as_ref().map(|s| compute_step(s, assets, view));
+        let step = play.sel.as_ref().map(|s| compute_step(s, assets));
         match a {
             UiAction::HandCard(uid) => {
                 if !in_turn {
@@ -237,6 +227,7 @@ fn play_actions(
                     toasts.write(Toast::invalid(format!("{} costs {}", cfg.required.title, cfg.parsed.cost.describe())));
                     continue;
                 }
+                play.equip = None;
                 play.sel = Some(Selection {
                     card_uid: *uid,
                     config_id: card.config_id.clone(),
@@ -247,66 +238,86 @@ fn play_actions(
                     rig.go(v);
                 }
             }
-            UiAction::Market(kind, idx) => match (step, play.sel.as_mut()) {
+            UiAction::Market(idx) => match (step, play.sel.as_mut()) {
                 (Some(Step::Market(filter)), Some(sel)) => {
-                    if filter.is_some_and(|f| f != *kind) {
-                        toasts.write(Toast::invalid(format!("this card can only buy {} cards", filter.unwrap().as_str())));
+                    let Some(card) = view.market.hand.get(*idx).cloned() else { continue };
+                    if let Some(f) = filter.filter(|f| *f != card.kind) {
+                        toasts.write(Toast::invalid(format!("this card can only buy {} cards", f.as_str())));
                         continue;
                     }
-                    let Some(id) = view.market.hand(*kind).get(*idx).cloned() else { continue };
                     let discount = assets.card(&sel.config_id).and_then(|c| c.parsed.effect.buy_from_market.as_ref()).map(|m| m.discount.clone()).unwrap_or_default();
                     let mut total = assets.card(&sel.config_id).map(|c| c.parsed.cost.clone()).unwrap_or_default();
-                    total.add_all(&assets.market_price(*kind, &id).unwrap_or_default().discounted(&discount));
+                    total.add_all(&assets.market_price(card.kind, &card.id).unwrap_or_default().discounted(&discount));
                     if !affordable(view, &total) {
                         toasts.write(Toast::invalid(format!("you need {} in total", total.describe())));
                         continue;
                     }
-                    sel.action.market = Some(MarketPick { kind: *kind, index: *idx, card_id: id });
+                    sel.action.market = Some(MarketPick { index: *idx, card });
                 }
                 _ => {
-                    toasts.write(Toast::info("To buy from the market, first play a card such as Trade Caravan or Recruiting Drum."));
+                    toasts.write(Toast::info("To buy from the market, first play a card such as Trade Caravan."));
                 }
             },
-            UiAction::Army(id) => match (step, play.sel.as_mut()) {
-                (Some(Step::Army { on_land }), Some(sel)) => {
-                    if valid_armies(view, on_land).contains(id) {
-                        sel.action.army = Some(*id);
-                    } else if on_land {
-                        toasts.write(Toast::invalid("that army is not one of yours standing on your own land"));
+            UiAction::Item(uid) => {
+                if !in_turn {
+                    continue;
+                }
+                if play.sel.is_some() {
+                    toasts.write(Toast::invalid("finish or cancel the card you are playing first"));
+                    continue;
+                }
+                play.equip = if play.equip == Some(*uid) { None } else { Some(*uid) };
+                ui.0 += 1;
+            }
+            UiAction::ToStash => {
+                if let Some(item) = play.equip.take() {
+                    net.send(ClientMessage::MoveItem { item, hero: None });
+                    ui.0 += 1;
+                }
+            }
+            UiAction::Hero(id) => match (step, play.sel.as_mut()) {
+                (Some(Step::Hero), Some(sel)) => {
+                    if valid_heroes(view).contains(id) {
+                        sel.action.hero = Some(*id);
                     } else {
-                        toasts.write(Toast::invalid("that is not one of your armies"));
+                        toasts.write(Toast::invalid("that is not one of your heroes"));
                     }
                 }
                 _ => {
-                    if let Some(c) = targeting::find_army(&view.tiles, *id).map(|(t, _)| t.coord) {
-                        play.inspect_tile = Some(c);
+                    let Some((tile, hero)) = targeting::find_hero(&view.tiles, *id) else { continue };
+                    if can_equip(view, assets, &play, hero) {
+                        let item = play.equip.take().unwrap();
+                        net.send(ClientMessage::MoveItem { item, hero: Some(*id) });
+                        ui.0 += 1;
+                    } else {
+                        play.inspect_tile = Some(tile.coord);
+                        ui.0 += 1;
                     }
                 }
             },
             UiAction::Tile(c) => match (step, play.sel.as_mut()) {
                 (Some(Step::Tile(kind, reach)), Some(sel)) => {
-                    if valid_tiles(view, assets, sel, kind, reach).contains(c) {
+                    if valid_tiles(view, sel, kind, reach).contains(c) {
                         sel.action.tile = Some(*c);
                     } else {
                         toasts.write(Toast::invalid(match kind {
-                            TileTarget::Explore => "only flashing face-down tiles near your land or armies can be explored".to_string(),
-                            TileTarget::MoveDestination => format!("that tile is not a revealed tile within {reach} steps"),
-                            TileTarget::Integrate => "integrate needs a revealed tile next to your land (or under your army) that is free of enemies".to_string(),
-                            _ => "choose one of the flashing tiles".to_string(),
+                            TileTarget::Ruin => "one of your heroes must stand on an unexplored ruin".to_string(),
+                            TileTarget::MoveDestination => format!("that tile is more than {reach} steps away"),
+                            TileTarget::HeroTile => "choose a tile where one of your heroes stands".to_string(),
                         }));
                     }
                 }
-                (Some(Step::Army { on_land }), Some(sel)) => {
-                    // Clicking a tile with exactly one of my valid armies selects it.
-                    let valid = valid_armies(view, on_land);
-                    let here: Vec<u64> = view.tiles.get(&c.key()).map(|t| t.armies.iter().map(|a| a.id).filter(|id| valid.contains(id)).collect()).unwrap_or_default();
+                (Some(Step::Hero), Some(sel)) => {
+                    // Clicking a tile with exactly one of my heroes selects it.
+                    let valid = valid_heroes(view);
+                    let here: Vec<u64> = view.tiles.get(&c.key()).map(|t| t.heroes.iter().map(|h| h.id).filter(|id| valid.contains(id)).collect()).unwrap_or_default();
                     match here.as_slice() {
-                        [one] => sel.action.army = Some(*one),
+                        [one] => sel.action.hero = Some(*one),
                         [] => {
-                            toasts.write(Toast::invalid("choose one of your flashing armies"));
+                            toasts.write(Toast::invalid("choose one of your flashing heroes"));
                         }
                         _ => {
-                            toasts.write(Toast::info("Several of your armies are here — click a banner label to choose"));
+                            toasts.write(Toast::info("Several of your heroes are here: click a banner to choose"));
                         }
                     }
                 }
@@ -352,6 +363,9 @@ fn play_actions(
             }
             UiAction::Cancel => {
                 play.sel = None;
+                if play.equip.take().is_some() {
+                    ui.0 += 1;
+                }
             }
             UiAction::Pass => {
                 if view.me.submitted.is_some() {
@@ -370,14 +384,9 @@ fn play_actions(
         ui.0 += 1;
         // Move the camera to whatever the next step needs.
         if let Some(sel) = &play.sel {
-            let step = compute_step(sel, assets, view);
-            let card_view = card_view(assets, &sel.config_id);
-            if let Some(v) = step_view(step, card_view) {
-                // Armies can also be picked in the Army view, except for recruits.
-                let stay = v == View::Map && card_view != Some(View::Map) && rig.view == View::Army && matches!(step, Step::Army { .. });
-                if rig.view != v && !stay {
-                    rig.go(v);
-                }
+            let step = compute_step(sel, assets);
+            if let Some(v) = step_view(step).filter(|v| *v != rig.view) {
+                rig.go(v);
             }
         }
     }
@@ -393,21 +402,22 @@ fn drop_stale_selection(mut play: ResMut<Play>, client: Res<Client>, mut ui: Res
             ui.0 += 1;
         }
     }
+    if play.equip.is_some_and(|uid| view.phase != Phase::Turn || my_item(view, uid).is_none()) {
+        play.equip = None;
+        ui.0 += 1;
+    }
 }
 
 fn update_highlights(play: Res<Play>, client: Res<Client>, battle: Res<crate::combat_ui::Draft>, mut hl: ResMut<Highlights>) {
     let mut next = Highlights::default();
     if let (Some(view), Some(assets), Some(sel)) = (&client.view, &client.assets, &play.sel) {
-        next.selected_army = sel.action.army;
+        next.selected_hero = sel.action.hero;
         next.selected_tile = sel.action.tile;
-        match compute_step(sel, assets, view) {
-            Step::Army { on_land } => next.armies = valid_armies(view, on_land).into_iter().collect(),
-            Step::Tile(kind, reach) => next.tiles = valid_tiles(view, assets, sel, kind, reach).into_iter().collect(),
+        match compute_step(sel, assets) {
+            Step::Hero => next.heroes = valid_heroes(view).into_iter().collect(),
+            Step::Tile(kind, reach) => next.tiles = valid_tiles(view, sel, kind, reach).into_iter().collect(),
             _ => {}
         }
-    } else if let Some(view) = &client.view {
-        // Outside targeting: show my armies' positions subtly? Keep the board calm.
-        let _ = view.tiles.values().filter(|t| t.armies.iter().any(|a| a.owner == Side::Player(view.for_player))).count();
     }
     next.tiles.extend(battle.retreat.iter().copied());
     if *hl != next {

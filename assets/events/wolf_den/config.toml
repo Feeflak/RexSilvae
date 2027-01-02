@@ -1,7 +1,7 @@
 [Required]
 title = "Wolf Den"
 description = "Yellow eyes in the dark. Cubs tumble at the entrance."
-ring = [2, 3]
+levels = [1]
 weight = 2
 
 [[Option]]
@@ -11,10 +11,10 @@ description = "Nothing gained, nothing lost."
 [[Option]]
 label = "Tame the cubs"
 cost = { food = 4 }
-recruit = { grey_wolf = 2 }
-description = "Two wolves join your nearest army."
+recruit = { grey_wolf = 1 }
+description = "A young wolf joins you."
 
 [[Option]]
 label = "Raid the den"
 reward = { food = 5 }
-spawn_neutrals = { wolf_pack = 2 }
+spawn_guards = { grey_wolf = 1 }

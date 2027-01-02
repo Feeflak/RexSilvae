@@ -1,0 +1,26 @@
+[Required]
+title = "Soldering Iron"
+slot = "primary"
+uses = 7
+classes = ["pyromaniac"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#8e5b3a"
+flavor = "Technically a tool."
+copies = 1
+
+[[Action]]
+name = "Burn"
+target = "enemy"
+hit = [6, 4]
+damage = 3
+fire = true
+
+[[Action]]
+name = "Heat Up"
+target = "self"
+apply = { strength = 5 }
+
+[Buy]
+wood = 3
+metal = 1

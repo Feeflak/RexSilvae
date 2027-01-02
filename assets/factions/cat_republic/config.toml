@@ -1,6 +1,6 @@
 [Required]
 title = "Cat Republic"
-description = "Brilliant bureaucrats with powerful action cards — but the population hates war. Every military act clogs your deck with Propaganda Pamphlets."
+description = "Brilliant bureaucrats with powerful action cards, but the population hates war: every battle you fight and every hero you hire adds a Propaganda Pamphlet to your deck."
 start_tile = "cat_capitol"
 accent = "#e74c3c"
 ilustration = "./ilustration.png"
@@ -8,21 +8,17 @@ ilustration = "./ilustration.png"
 [Palace]
 title = "The Hall of the People"
 ap = 1
-food = 4
 
 [Start]
-food = 6
-wood = 3
+food = 7
+wood = 4
 
 [Settings]
 draw_per_round = 5
 
 [StartingDeck]
-cards = { message_to_the_nation = 2, nationalist_rally = 1, nationalize_industry = 1, censor_the_press = 1, scout_the_woods = 2, march = 1, claim_land = 1, trade_caravan = 2, forage = 1 }
-
-[StartingArmy]
-units = { republican_guard = 3, sparrow_slingers = 1, badger_baggage = 1 }
+cards = { march = 4, message_to_the_nation = 2, nationalist_rally = 1, nationalize_industry = 1, censor_the_press = 1, search_the_ruins = 1, trade_caravan = 2 }
 
 [Hooks]
-military_clog = 2
+military_clog = 1
 clog_card = "propaganda_pamphlet"

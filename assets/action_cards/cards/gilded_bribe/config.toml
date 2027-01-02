@@ -1,10 +1,10 @@
 [Required]
 title = "Gilded Bribe"
-description = "<recruit> 2 Weasel Mercenaries into one of your armies."
+description = "A Weasel Mercenary joins you where one of your heroes stands."
 tier = 3
 ilustration = "./ilustration.png"
 accent = "#8e44ad"
-view = "army"
+view = "map"
 flavor = "Loyalty: rented by the hour."
 market = true
 copies = 1
@@ -12,10 +12,10 @@ faction = "raccoons"
 
 [Play]
 ap = 1
-salt = 10
+salt = 5
 
 [Effect]
-recruit = { unit = "weasel_mercenaries", count = 2 }
+recruit = { hero = "weasel_mercenary", count = 1 }
 
 [Buy]
-salt = 8
+salt = 4

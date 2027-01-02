@@ -1,0 +1,17 @@
+[Required]
+title = "Leather Armor"
+slot = "armor"
+uses = 2
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#7a7f86"
+flavor = "Light, quiet, slightly chewed."
+copies = 3
+
+[Bonus]
+hp = 2
+initiative = 2
+
+[Buy]
+food = 3
+wood = 1

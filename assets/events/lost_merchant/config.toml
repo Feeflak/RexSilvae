@@ -1,7 +1,7 @@
 [Required]
 title = "Lost Merchant"
 description = "A raccoon peddler, hopelessly lost, cart piled high."
-ring = [2, 3]
+levels = [1]
 weight = 3
 
 [[Option]]
@@ -12,8 +12,8 @@ reward = { salt = 4, metal = 1 }
 [[Option]]
 label = "Rob him"
 reward = { salt = 6 }
-spawn_neutrals = { crow_bandits = 1 }
-description = "His crow bodyguards take offence."
+spawn_guards = { crow_bandit = 1 }
+description = "His crow bodyguard takes offence."
 
 [[Option]]
 label = "Escort him home"

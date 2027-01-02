@@ -6,7 +6,7 @@ ilustration = "./ilustration.png"
 accent = "#5d8a4e"
 flavor = "Pickled planks, the raccoon specialty."
 market = true
-copies = 2
+copies = 1
 faction = "raccoons"
 
 [Play]

@@ -7,7 +7,4 @@ ilustration = "./ilustration.png"
 
 [Nodes]
 old_oaks = 1
-mushroom_field = 1
-
-[Neutrals]
-bandit_warband = 1
+berry_bushes = 1

@@ -1,0 +1,27 @@
+[Required]
+title = "Axe"
+slot = "primary"
+uses = 7
+classes = ["berserk"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#8e5b3a"
+flavor = "Two verbs, one handle."
+copies = 1
+
+[[Action]]
+name = "Slice"
+target = "enemy"
+hit = [6, 4]
+damage = 5
+
+[[Action]]
+name = "Dice"
+target = "enemy"
+hit = [3, 4]
+damage = 2
+apply = { bleeding = 3 }
+
+[Buy]
+wood = 3
+metal = 1

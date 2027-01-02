@@ -1,0 +1,16 @@
+[Required]
+title = "Sunken Mill"
+description = "Its wheel still turns. Something lives behind it."
+level = 1
+weight = 1
+item_tiers = [1]
+
+[Guards]
+boar_sounder = 1
+
+[Loot]
+food = 5
+wood = 4
+
+[Nodes]
+mushroom_field = 1

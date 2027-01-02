@@ -1,0 +1,5 @@
+title = "Coalition Patrol"
+
+[Heroes]
+coalition_footman = 2
+coalition_crossbow = 1

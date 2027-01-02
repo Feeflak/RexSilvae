@@ -1,0 +1,29 @@
+[Required]
+title = "Weasel Mercenary"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#a04000"
+flavor = "Loyal to whoever paid last."
+market = true
+copies = 2
+faction = "raccoons"
+
+[Stats]
+hp = 7
+initiative = 4
+regen = 2
+
+[[Action]]
+name = "Backstab"
+target = "enemy"
+hit = [4, 4]
+damage = 3
+apply = { bleeding = 1 }
+
+[[Action]]
+name = "Dirty Trick"
+target = "enemy"
+apply = { daze = 2 }
+
+[Buy]
+salt = 8

@@ -1,22 +1,29 @@
-# Global tunables (GameDesignSpec §16). Lobby settings may override some.
+# Global tunables (GameDesignSpec section 2.3). Lobby settings may override some.
 [Settings]
 map_radius = 3
 win_points = 5
-max_combat_rounds = 5
 reserve_slots = 2
-building_slots = 2
+# Most heroes a player can lead at once.
+max_heroes = 6
+
+[Economy]
+# Rounds of production already lying on every tile when the game starts.
+starting_rounds = 1
+
+[Combat]
+# Combat rounds a hero must fight before it may retreat.
+retreat_after = 3
+
+[Ruins]
+# How many are scattered over a radius-3 map (bigger maps get more).
+level_1 = 5
+level_2 = 3
 
 [Market]
-action = 5
-unit = 5
-building = 5
+# Cards on offer each round, from one deck of action cards, items and heroes.
+hand = 10
 
 [Coalition]
-army = "coalition"
+pack = "coalition"
 # Only march on the Heartwood while a player holds it.
 only_when_contested = true
-
-[Supply]
-# Armies gain the positive supply of their units every round and pay the
-# negative supply to attack or defend.
-max_stock = 20

@@ -1,7 +1,7 @@
 [Required]
 title = "Mossy Hollow"
-ring = [3, 3]
-weight = 2
+ring = [2, 3]
+weight = 4
 color = "#5f8f4f"
 ilustration = "./ilustration.png"
 

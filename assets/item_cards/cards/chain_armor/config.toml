@@ -1,0 +1,12 @@
+[Required]
+title = "Chain Armor"
+slot = "armor"
+uses = 8
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#7a7f86"
+flavor = "Jingles."
+copies = 3
+
+[Buy]
+metal = 3

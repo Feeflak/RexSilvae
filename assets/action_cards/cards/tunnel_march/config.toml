@@ -1,21 +1,20 @@
 [Required]
 title = "Tunnel March"
-description = "<move> an army up to 2 revealed tiles."
+description = "<move> one hero up to 3 tiles."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#b7950b"
 view = "map"
 flavor = "Surprise! (From below.)"
 market = true
-copies = 2
+copies = 1
 faction = "mole_guild"
 
 [Play]
 ap = 1
-wood = 2
 
 [Effect]
-move = 2
+move = 3
 
 [Buy]
 food = 3

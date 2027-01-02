@@ -1,0 +1,16 @@
+[Required]
+title = "Old Watchtower"
+description = "Wolves sleep where the garrison did."
+level = 1
+weight = 1
+item_tiers = [1]
+
+[Guards]
+wolf_pack = 1
+
+[Loot]
+wood = 4
+metal = 2
+
+[Nodes]
+iron_seam = 1

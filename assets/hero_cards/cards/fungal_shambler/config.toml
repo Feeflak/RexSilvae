@@ -1,0 +1,25 @@
+[Required]
+title = "Sporebloated Shambler"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#1e8449"
+flavor = "Bursting with ideas. And spores."
+market = false
+faction = "zombie_fungus"
+
+[Stats]
+hp = 10
+initiative = 1
+regen = 3
+
+[[Action]]
+name = "Slam"
+target = "enemy"
+hit = [4, 4]
+damage = 3
+
+[[Action]]
+name = "Spore Cloud"
+target = "enemy"
+targets = 2
+chance = [{ effect = "infection", points = 1, hit = [3, 5] }]

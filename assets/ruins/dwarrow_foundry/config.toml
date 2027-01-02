@@ -1,0 +1,16 @@
+[Required]
+title = "Mole King's Foundry"
+description = "The furnaces never went out. Neither did the guard."
+level = 2
+weight = 1
+item_tiers = [2, 3]
+
+[Guards]
+coalition_patrol = 1
+
+[Loot]
+metal = 4
+steel = 2
+
+[Nodes]
+deep_lode = 1

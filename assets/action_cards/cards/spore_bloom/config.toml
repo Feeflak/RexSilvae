@@ -1,10 +1,10 @@
 [Required]
 title = "Spore Bloom"
-description = "Give one army +2 <supply> and <heal> its units by 1."
+description = "<heal> one hero by 4 HP and <draw> 1."
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#1e8449"
-view = "army"
+view = "map"
 flavor = "Breathe deep. Deeper."
 market = false
 copies = 1
@@ -14,8 +14,8 @@ faction = "zombie_fungus"
 ap = 1
 
 [Effect]
-supply_army = 2
-heal_army = 1
+heal_hero = 4
+draw = 1
 
 [Buy]
 food = 2

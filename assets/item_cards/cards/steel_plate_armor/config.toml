@@ -1,0 +1,17 @@
+[Required]
+title = "Steel Plate Armor"
+slot = "armor"
+uses = 15
+tier = 4
+ilustration = "./ilustration.png"
+accent = "#7a7f86"
+flavor = "The last word in standing still."
+copies = 1
+
+[Bonus]
+hp = 3
+initiative = -2
+
+[Buy]
+metal = 4
+steel = 2

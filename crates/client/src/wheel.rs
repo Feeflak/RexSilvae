@@ -1,6 +1,7 @@
-//! Wheels of fortune: every attack of a strike is one wheel, its six fields the
-//! faces of the attack. The server rolls the outcome; the attacker spins the
-//! wheels to reveal it, several at once if they click quickly.
+//! Wheels of fortune: every roll of a strike is one wheel, with a winning field
+//! for every chance to succeed and a blank one for every chance to fail. The
+//! server rolls the outcome; the attacker spins the wheels to reveal it, several
+//! at once if they click quickly.
 
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
@@ -8,8 +9,9 @@ use std::f32::consts::{PI, TAU};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use rexsilvae_shared::combat::{CombatView, DieRoll, PendingStrike};
+use rexsilvae_shared::combat::{CombatView, DuelStep, PendingStrike, Roll};
 use rexsilvae_shared::protocol::ClientMessage;
+use rexsilvae_shared::targeting;
 
 use crate::camera::CamRig;
 use crate::hud::BlocksCamera;
@@ -31,13 +33,14 @@ struct Spin {
 }
 
 impl Spin {
-    fn new(strike: u64, wheel: usize, face: usize) -> Self {
+    fn new(strike: u64, wheel: usize, field: usize, fields: usize) -> Self {
         let from = rest_angle(strike, wheel);
         // The field's centre ends up under the pointer, a little off-centre so
         // it does not look staged.
-        let off = (hash(strike, wheel, 1) - 0.5) * 44.0;
+        let width = 360.0 / fields as f32;
+        let off = (hash(strike, wheel, 1) - 0.5) * width * 0.72;
         let turns = 4.0 + (hash(strike, wheel, 2) * 3.0).floor();
-        let to = turns * 360.0 + (-(face as f32) * 60.0 + off).rem_euclid(360.0);
+        let to = turns * 360.0 + (-(field as f32) * width + off).rem_euclid(360.0);
         Self { elapsed: 0.0, duration: SPIN * (0.85 + 0.3 * hash(strike, wheel, 3)), from, to }
     }
 
@@ -77,8 +80,8 @@ fn rest_angle(strike: u64, wheel: usize) -> f32 {
 #[derive(Resource, Default)]
 pub struct Wheels {
     spins: HashMap<(u64, usize), Spin>,
-    textures: HashMap<String, Handle<Image>>,
-    pointer: Handle<Image>,
+    textures: HashMap<WheelPicture, Handle<Image>>,
+    pointer: Option<Handle<Image>>,
     /// Strike whose wheels are on screen.
     shown: Option<u64>,
     /// Bumped when a spin starts or ends, so the battle UI refreshes.
@@ -96,22 +99,43 @@ impl Wheels {
 
     /// Every wheel of the strike has been spun and has come to rest.
     pub fn ready(&self, p: &PendingStrike) -> bool {
-        (0..p.dice.len()).all(|i| self.landed(p.id, i))
+        (0..p.rolls.len()).all(|i| self.landed(p.id, i))
     }
 
     pub fn landed_count(&self, p: &PendingStrike) -> usize {
-        (0..p.dice.len()).filter(|i| self.landed(p.id, *i)).count()
+        (0..p.rolls.len()).filter(|i| self.landed(p.id, *i)).count()
     }
 
-    fn start(&mut self, strike: u64, wheel: usize, face: usize) {
-        self.spins.entry((strike, wheel)).or_insert_with(|| Spin::new(strike, wheel, face));
+    fn start(&mut self, strike: u64, wheel: usize, roll: &Roll) {
+        let fields = layout_fields(roll.hits, roll.blanks);
+        // The roll counts winning fields first; find where that field is drawn.
+        let won = roll.success();
+        let nth = if won { roll.field } else { roll.field - roll.hits } as usize;
+        let field = fields.iter().enumerate().filter(|(_, f)| **f == won).nth(nth).map(|(i, _)| i).unwrap_or(0);
+        self.spins.entry((strike, wheel)).or_insert_with(|| Spin::new(strike, wheel, field, fields.len()));
         self.version += 1;
     }
 }
 
-/// A picture of the wheel of this attack, filled in by `paint_wheels`.
-#[derive(Component)]
-pub struct WheelPicture(pub String);
+/// Winning and blank fields spread evenly around the wheel.
+fn layout_fields(hits: i32, blanks: i32) -> Vec<bool> {
+    let n = (hits + blanks).max(1);
+    (0..n).map(|i| (i + 1) * hits / n > i * hits / n).collect()
+}
+
+/// A picture of a wheel, filled in by `paint_wheels`.
+#[derive(Component, Clone, PartialEq, Eq, Hash)]
+pub struct WheelPicture {
+    pub hits: i32,
+    pub blanks: i32,
+    pub color: String,
+}
+
+impl WheelPicture {
+    fn of(r: &Roll) -> Self {
+        Self { hits: r.hits, blanks: r.blanks, color: r.effect.map(|e| e.color()).unwrap_or("#b3402f").into() }
+    }
+}
 
 #[derive(Component)]
 struct WheelRoot;
@@ -124,9 +148,6 @@ struct Pointer(usize);
 
 #[derive(Component)]
 struct Caption(usize);
-
-#[derive(Component)]
-struct Totals;
 
 #[derive(Component)]
 struct SpinButton;
@@ -151,23 +172,25 @@ impl Plugin for WheelPlugin {
     }
 }
 
-/// The strike to show: the one being made, else the last one, as `(id, dice)`.
-fn current(combat: &CombatView) -> Option<(u64, &[DieRoll])> {
-    match &combat.pending {
-        Some(p) => Some((p.id, &p.dice)),
-        None => combat.history.last().map(|r| (r.id, r.dice.as_slice())),
+/// The strike to show: the one being made, else the last one, as `(id, rolls)`.
+fn current(combat: &CombatView) -> Option<(u64, &[Roll])> {
+    match &combat.strike {
+        Some(p) => Some((p.id, &p.rolls)),
+        // The last result makes way for the next orders.
+        None if combat.step == DuelStep::Orders => None,
+        None => combat.history.last().map(|r| (r.id, r.rolls.as_slice())),
     }
 }
 
 /// Each click spins the next wheel that is still waiting.
 fn spin_clicks(mut actions: MessageReader<UiAction>, client: Res<Client>, net: Res<Net>, mut wheels: ResMut<Wheels>) {
     let clicks = actions.read().filter(|a| **a == UiAction::SpinWheel).count();
-    let Some(p) = client.view.as_ref().and_then(|v| v.combat.as_ref()).filter(|c| c.i_assign).and_then(|c| c.pending.as_ref()) else { return };
+    let Some(p) = client.view.as_ref().and_then(|v| v.combat.as_ref()).filter(|c| c.i_spin).and_then(|c| c.strike.as_ref()) else { return };
     for _ in 0..clicks {
-        let Some(i) = (0..p.dice.len()).find(|i| !p.is_spun(*i) && !wheels.started(p.id, *i)) else { break };
+        let Some(i) = (0..p.rolls.len()).find(|i| !p.is_spun(*i) && !wheels.started(p.id, *i)) else { break };
         net.send(ClientMessage::SpinWheel(i));
         // Turn at once; the outcome is already in the strike.
-        wheels.start(p.id, i, p.dice[i].face);
+        wheels.start(p.id, i, &p.rolls[i]);
     }
 }
 
@@ -182,15 +205,15 @@ fn follow_spins(client: Res<Client>, mut wheels: ResMut<Wheels>, mut seen: Local
         wheels.shown = None;
         return;
     };
-    let Some((id, dice)) = current(c) else { return };
-    for (i, die) in dice.iter().enumerate() {
-        let spun = c.pending.as_ref().is_none_or(|p| p.is_spun(i));
+    let Some((id, rolls)) = current(c) else { return };
+    for (i, roll) in rolls.iter().enumerate() {
+        let spun = c.strike.as_ref().is_none_or(|p| p.is_spun(i));
         if !spun || wheels.started(id, i) {
             continue;
         }
-        wheels.start(id, i, die.face);
+        wheels.start(id, i, roll);
         // A strike that was over before we ever saw it is not replayed.
-        if c.pending.is_none() && wheels.shown != Some(id) {
+        if c.strike.is_none() && wheels.shown != Some(id) {
             if let Some(s) = wheels.spins.get_mut(&(id, i)) {
                 s.elapsed = s.duration + SETTLE;
             }
@@ -198,15 +221,12 @@ fn follow_spins(client: Res<Client>, mut wheels: ResMut<Wheels>, mut seen: Local
     }
 }
 
-/// (wheel size, columns) that keep even a huge army's wheels on screen.
-fn layout(count: usize) -> (f32, usize) {
-    let size = match count {
-        0..=4 => 128.0,
-        5..=9 => 104.0,
-        10..=20 => 78.0,
-        _ => 60.0,
-    };
-    (size, (count as f32).sqrt().ceil().clamp(1.0, 6.0) as usize)
+fn wheel_size(count: usize) -> f32 {
+    match count {
+        0..=3 => 128.0,
+        4..=6 => 104.0,
+        _ => 82.0,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -221,7 +241,7 @@ fn build_panel(
 ) {
     let combat = client.view.as_ref().and_then(|v| v.combat.as_ref()).filter(|_| rig.view == View::Combat && !rig.battle_map);
     let strike = combat.and_then(|c| current(c).filter(|s| !s.1.is_empty()).map(|s| (c, s)));
-    let key = strike.map(|(c, (id, _))| (id, c.i_assign && c.pending.is_some()));
+    let key = strike.map(|(c, (id, _))| (id, c.i_spin));
     // `roots` is empty again after leaving the game.
     if *built == key && (key.is_none() || !roots.is_empty()) {
         return;
@@ -230,29 +250,32 @@ fn build_panel(
     for e in &roots {
         commands.entity(e).despawn();
     }
-    let (Some((c, (id, dice))), Some(view)) = (strike, &client.view) else { return };
+    let (Some((c, (id, rolls))), Some(view), Some(assets)) = (strike, &client.view, &client.assets) else { return };
     wheels.shown = Some(id);
-    let spinner = c.i_assign && c.pending.is_some();
-    let title = c.history.iter().rev().find(|r| r.id == id).map(|r| {
-        let verb = if r.retaliation { "strikes back at" } else { "attacks" };
-        format!("{} {verb} {}", r.attacker_label, r.target_label)
-    });
-    let waiting = c.pending.as_ref().filter(|_| !spinner).and_then(|p| view.players.get(p.by_player)).map(|p| p.name.clone());
-    let (size, columns) = layout(dice.len());
-    let width = (columns as f32 * (size + 10.0)).max(250.0);
-    let pointer = wheels.pointer.clone();
+    let spinner = c.i_spin;
+    let title = c.history.iter().rev().find(|r| r.id == id).map(|r| r.title.clone());
+    let waiting = c.strike.as_ref().filter(|_| !spinner).and_then(|p| view.players.get(p.by_player)).map(|p| p.name.clone());
+    let size = wheel_size(rolls.len());
+    let pointer = wheels.pointer.clone().unwrap_or_default();
+    let label = |r: &Roll| {
+        let target = targeting::find_hero(&view.tiles, r.target).map(|(_, h)| crate::cards::hero_title(view, assets, h)).unwrap_or_else(|| "the fallen".into());
+        match r.effect {
+            Some(e) => format!("{} on {target}", e.name()),
+            None => format!("Hit {target}"),
+        }
+    };
 
     commands
         .spawn((
             WheelRoot,
-            Node { position_type: PositionType::Absolute, right: px(10), top: px(150), bottom: px(10), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, ..default() },
+            Node { position_type: PositionType::Absolute, left: px(0), right: px(0), bottom: px(12), justify_content: JustifyContent::Center, ..default() },
             Pickable::IGNORE,
             GlobalZIndex(9),
         ))
         .with_children(|root| {
             root.spawn((
                 BlocksCamera,
-                Node { width: px(width + 28.0), max_height: percent(100), align_items: AlignItems::Center, ..panel_node() },
+                Node { max_width: percent(92), min_width: px(280), align_items: AlignItems::Center, ..panel_node() },
                 BackgroundColor(Color::srgba(0.12, 0.05, 0.04, 0.94)),
                 BorderColor::all(LINE),
             ))
@@ -261,14 +284,15 @@ fn build_panel(
                     panel.spawn((bold(&fonts, title, 14.0, INK), TextLayout::justify(Justify::Center)));
                 }
                 panel
-                    .spawn(Node { width: px(width), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, column_gap: px(10), row_gap: px(6), min_height: px(0), flex_shrink: 1.0, overflow: Overflow::scroll_y(), ..default() })
+                    .spawn(Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, column_gap: px(16), row_gap: px(6), ..default() })
                     .with_children(|grid| {
-                        for (i, die) in dice.iter().enumerate() {
-                            grid.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }).with_children(|cell| {
+                        for (i, roll) in rolls.iter().enumerate() {
+                            grid.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, max_width: px(size * 1.25), ..default() }).with_children(|cell| {
+                                cell.spawn((txt(&fonts, label(roll), 12.0, INK), TextLayout::justify(Justify::Center)));
                                 cell.spawn(Node { width: px(size), height: px(size), margin: UiRect::top(px(size * 0.08)), ..default() }).with_children(|w| {
                                     w.spawn((
                                         ImageNode::default(),
-                                        WheelPicture(die.dice_id.clone()),
+                                        WheelPicture::of(roll),
                                         Disc(i),
                                         Node { width: percent(100), height: percent(100), ..default() },
                                         UiTransform::from_rotation(Rot2::degrees(rest_angle(id, i))),
@@ -280,11 +304,10 @@ fn build_panel(
                                         UiTransform::default(),
                                     ));
                                 });
-                                cell.spawn((Caption(i), bold(&fonts, "", (size * 0.13).max(11.0), MUTED)));
+                                cell.spawn((Caption(i), bold(&fonts, format!("{}:{}", roll.hits, roll.blanks), 15.0, MUTED)));
                             });
                         }
                     });
-                panel.spawn((Totals, bold(&fonts, "", 18.0, GOLD)));
                 if spinner {
                     panel
                         .spawn((
@@ -305,13 +328,6 @@ fn build_panel(
         });
 }
 
-fn stars(n: i32) -> String {
-    match n {
-        0 => "miss".into(),
-        n => "★".repeat(n as usize),
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn turn_wheels(
     time: Res<Time>,
@@ -320,9 +336,8 @@ fn turn_wheels(
     mut wheels: ResMut<Wheels>,
     mut discs: Query<(&Disc, &mut UiTransform), Without<Pointer>>,
     mut pointers: Query<(&Pointer, &mut UiTransform), Without<Disc>>,
-    mut captions: Query<(&Caption, &mut Text, &mut TextColor), (Without<Totals>, Without<SpinLabel>)>,
-    mut totals: Query<&mut Text, (With<Totals>, Without<Caption>, Without<SpinLabel>)>,
-    mut labels: Query<&mut Text, (With<SpinLabel>, Without<Caption>, Without<Totals>)>,
+    mut captions: Query<(&Caption, &mut Text, &mut TextColor), Without<SpinLabel>>,
+    mut labels: Query<&mut Text, (With<SpinLabel>, Without<Caption>)>,
     mut buttons: Query<&mut Node, With<SpinButton>>,
 ) {
     let dt = time.delta_secs() * rig.anim_speed;
@@ -338,7 +353,7 @@ fn turn_wheels(
     }
     let Some(c) = client.view.as_ref().and_then(|v| v.combat.as_ref()) else { return };
     let Some(id) = wheels.shown else { return };
-    let Some((_, dice)) = current(c).filter(|s| s.0 == id) else { return };
+    let Some((_, rolls)) = current(c).filter(|s| s.0 == id) else { return };
 
     for (disc, mut tf) in &mut discs {
         if let Some(spin) = wheels.spins.get(&(id, disc.0)) {
@@ -347,9 +362,10 @@ fn turn_wheels(
     }
     for (pointer, mut tf) in &mut pointers {
         // The pegs sit between the fields and knock the pointer aside.
+        let width = 360.0 / rolls.get(pointer.0).map_or(1, |r| (r.hits + r.blanks).max(1)) as f32;
         let deflection = match wheels.spins.get(&(id, pointer.0)) {
             Some(spin) if spin.elapsed < spin.duration => {
-                let past = (spin.angle() + 30.0).rem_euclid(60.0) / 60.0;
+                let past = (spin.angle() + width / 2.0).rem_euclid(width) / width;
                 -32.0 * (1.0 - past / 0.35).max(0.0)
             }
             _ => 0.0,
@@ -357,22 +373,20 @@ fn turn_wheels(
         tf.rotation = Rot2::degrees(deflection);
     }
     for (caption, mut text, mut color) in &mut captions {
-        if let Some(die) = dice.get(caption.0).filter(|_| wheels.landed(id, caption.0)) {
-            let s = stars(die.stars);
+        if let Some(roll) = rolls.get(caption.0).filter(|_| wheels.landed(id, caption.0)) {
+            let s = match (roll.success(), roll.effect) {
+                (true, None) => "HIT",
+                (true, Some(_)) => "YES",
+                (false, None) => "MISS",
+                (false, Some(_)) => "NO",
+            };
             if text.0 != s {
-                text.0 = s;
-                color.0 = if die.stars > 0 { GOLD } else { MUTED };
+                text.0 = s.into();
+                color.0 = if roll.success() { GOLD } else { MUTED };
             }
         }
     }
-    let total: i32 = dice.iter().enumerate().filter(|(i, _)| wheels.landed(id, *i)).map(|(_, d)| d.stars).sum();
-    let line = format!("damage {total}");
-    for mut text in &mut totals {
-        if text.0 != line {
-            text.0.clone_from(&line);
-        }
-    }
-    let left = (0..dice.len()).filter(|i| !wheels.started(id, *i)).count();
+    let left = (0..rolls.len()).filter(|i| !wheels.started(id, *i)).count();
     for mut text in &mut labels {
         let label = format!("SPIN  ({left} left)");
         if text.0 != label {
@@ -380,30 +394,26 @@ fn turn_wheels(
         }
     }
     for mut node in &mut buttons {
-        let display = if left > 0 && c.pending.is_some() { Display::Flex } else { Display::None };
+        let display = if left > 0 && c.strike.is_some() { Display::Flex } else { Display::None };
         if node.display != display {
             node.display = display;
         }
     }
 }
 
-/// Draw the wheel textures and hand them to every `WheelPicture`.
-fn paint_wheels(client: Res<Client>, mut wheels: ResMut<Wheels>, mut images: ResMut<Assets<Image>>, mut q: Query<(&WheelPicture, &mut ImageNode)>) {
-    let Some(assets) = &client.assets else { return };
-    if wheels.textures.is_empty() {
-        wheels.pointer = images.add(paint(48, 64, pointer_pixel));
-        for (id, die) in &assets.dice {
-            let color = hex_color(&die.required.color).to_srgba();
-            let faces = die.faces().to_vec();
-            let image = paint(256, 256, |x, y| wheel_pixel(x, y, [color.red, color.green, color.blue], &faces));
-            wheels.textures.insert(id.clone(), images.add(image));
-        }
+/// Draw the wheels that are on screen, once per kind.
+fn paint_wheels(mut wheels: ResMut<Wheels>, mut images: ResMut<Assets<Image>>, mut q: Query<(&WheelPicture, &mut ImageNode)>) {
+    if wheels.pointer.is_none() {
+        wheels.pointer = Some(images.add(paint(48, 64, pointer_pixel)));
     }
     for (picture, mut node) in &mut q {
-        if let Some(texture) = wheels.textures.get(&picture.0) {
-            if node.image != *texture {
-                node.image = texture.clone();
-            }
+        let texture = wheels.textures.entry(picture.clone()).or_insert_with(|| {
+            let c = hex_color(&picture.color).to_srgba();
+            let fields = layout_fields(picture.hits, picture.blanks);
+            images.add(paint(256, 256, |x, y| wheel_pixel(x, y, [c.red, c.green, c.blue], &fields)))
+        });
+        if node.image != *texture {
+            node.image = texture.clone();
         }
     }
 }
@@ -450,13 +460,13 @@ fn in_star(x: f32, y: f32, r: f32) -> bool {
 }
 
 /// One point of a wheel of radius 1; field 0 is at the top, then clockwise.
-fn wheel_pixel(x: f32, y: f32, color: [f32; 3], faces: &[i32]) -> Option<[f32; 3]> {
+fn wheel_pixel(x: f32, y: f32, color: [f32; 3], fields: &[bool]) -> Option<[f32; 3]> {
     let d = (x * x + y * y).sqrt();
     if d > 1.0 {
         return None;
     }
     let angle = x.atan2(-y).rem_euclid(TAU);
-    let field = TAU / faces.len() as f32;
+    let field = TAU / fields.len() as f32;
     if d > 0.9 {
         // Pegs on the rim, between the fields.
         let edge = (angle.rem_euclid(field) - field / 2.0).abs() * d;
@@ -466,23 +476,18 @@ fn wheel_pixel(x: f32, y: f32, color: [f32; 3], faces: &[i32]) -> Option<[f32; 3
     if d < 0.17 {
         return Some(if d < 0.08 { RIM } else { BRASS });
     }
-    let index = ((angle + field / 2.0).rem_euclid(TAU) / field) as usize % faces.len();
-    let stars = faces[index];
+    let index = ((angle + field / 2.0).rem_euclid(TAU) / field) as usize % fields.len();
+    let wins = fields[index];
     // Position within the field: `u` outward along its middle, `v` across.
     let local = angle - index as f32 * field;
     let (u, v) = (d * local.cos(), d * local.sin());
-    let spots: &[(f32, f32)] = match stars {
-        1 => &[(0.62, 0.0)],
-        2 => &[(0.64, -0.14), (0.64, 0.14)],
-        3 => &[(0.73, -0.14), (0.73, 0.14), (0.47, 0.0)],
-        _ => &[],
-    };
-    let size = if stars == 1 { 0.19 } else { 0.14 };
-    for (su, sv) in spots {
-        if in_star(v - sv, su - u, size) {
+    if wins {
+        // A star, smaller when there are many fields.
+        let size = (field * 0.32).min(0.19);
+        if in_star(v, 0.64 - u, size) {
             return Some(STAR);
         }
-        if in_star(v - sv, su - u, size + 0.045) {
+        if in_star(v, 0.64 - u, size + 0.04) {
             return Some(STAR_EDGE);
         }
     }
@@ -490,14 +495,12 @@ fn wheel_pixel(x: f32, y: f32, color: [f32; 3], faces: &[i32]) -> Option<[f32; 3
     if (((angle + field / 2.0).rem_euclid(field)).min(field - (angle + field / 2.0).rem_euclid(field))) * d < 0.012 {
         return Some(BRASS);
     }
-    // Misses are dark; the more stars, the brighter the field.
-    let shade = match stars {
-        0 => return Some(if index % 2 == 0 { [0.17, 0.16, 0.15] } else { [0.21, 0.20, 0.19] }),
-        1 => 0.72,
-        2 => 1.0,
-        _ => 1.22,
-    };
-    Some(color.map(|c| (c * shade).min(1.0)))
+    // Blank fields are dark.
+    Some(match (wins, index % 2) {
+        (true, _) => color,
+        (false, 0) => [0.17, 0.16, 0.15],
+        (false, _) => [0.21, 0.20, 0.19],
+    })
 }
 
 /// The red pointer above the wheel, tip down.
@@ -515,21 +518,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_spin_lands_on_the_rolled_field() {
-        for strike in 0..50 {
-            for face in 0..6 {
-                let mut s = Spin::new(strike, strike as usize % 7, face);
+    fn every_spin_lands_on_a_field_of_the_rolled_kind() {
+        for (hits, blanks) in [(6, 4), (3, 8), (2, 2), (5, 0), (1, 1)] {
+            let fields = layout_fields(hits, blanks);
+            assert_eq!(fields.iter().filter(|f| **f).count() as i32, hits);
+            for field in 0..hits + blanks {
+                let roll = Roll { target: 0, effect: None, hits, blanks, field };
+                let mut wheels = Wheels::default();
+                wheels.start(field as u64, 0, &roll);
+                let s = wheels.spins.get_mut(&(field as u64, 0)).unwrap();
                 s.elapsed = s.duration + SETTLE;
                 // The field under the pointer, the same way the texture maps it.
-                let under = (-s.angle()).rem_euclid(360.0);
-                assert_eq!(((under + 30.0).rem_euclid(360.0) / 60.0) as usize, face);
+                let width = 360.0 / fields.len() as f32;
+                let under = ((-s.angle() + width / 2.0).rem_euclid(360.0) / width) as usize % fields.len();
+                assert_eq!(fields[under], roll.success());
             }
         }
     }
 
     #[test]
     fn the_wheel_never_jumps() {
-        let mut s = Spin::new(3, 1, 4);
+        let mut s = Spin::new(3, 1, 4, 10);
         let mut last = s.angle();
         while !s.done() {
             s.elapsed += 1.0 / 240.0;

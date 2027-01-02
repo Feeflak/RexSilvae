@@ -1,0 +1,38 @@
+# Carried by a player's first hero of this class.
+starting_items = ["soldering_iron", "bottle_of_paint", "leather_armor", "bandage", "healing_herbs"]
+
+[Required]
+title = "Pyromaniac"
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#d35400"
+flavor = "Banned from eleven barns."
+starter = true
+market = true
+copies = 2
+
+[Stats]
+hp = 8
+initiative = 3
+regen = 2
+
+[Modifiers]
+decay = { strength = 2 }
+
+[[Action]]
+name = "Burn Wounds"
+target = "friend"
+clear = ["bleeding"]
+damage = 3
+
+[[Action]]
+name = "Dragon Breath"
+target = "enemy"
+targets = 3
+damage = 3
+fire = true
+self_damage = 2
+
+[Buy]
+food = 10
+wood = 4

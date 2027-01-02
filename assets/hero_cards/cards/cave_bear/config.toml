@@ -1,0 +1,25 @@
+[Required]
+title = "Cave Bear"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#3e2723"
+flavor = "Woken up too early. Again."
+market = false
+
+[Stats]
+hp = 18
+initiative = 2
+regen = 3
+
+[[Action]]
+name = "Maul"
+target = "enemy"
+hit = [5, 4]
+damage = 5
+apply = { bleeding = 1 }
+
+[[Action]]
+name = "Roar"
+target = "enemy"
+targets = 3
+apply = { daze = 1, stunned = 1 }

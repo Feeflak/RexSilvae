@@ -1,7 +1,8 @@
 # Rex Silvae
 
-A LAN board game about forest kingdoms: hold the Heartwood at the end of five
-rounds to be crowned King of the Forest. Rules: `ProjectDescription/GameDesignSpec.md`.
+A LAN board game about forest kingdoms: lead your heroes, gather what the forest
+piles up, and hold the Heartwood at the end of five rounds to be crowned King of
+the Forest. Rules: `ProjectDescription/GameDesignSpec.md`.
 
 ## Play (browser)
 
@@ -29,8 +30,9 @@ writes `dist/RexSilvae-windows.zip`. Unzip it and run `rexsilvae-client.exe`.
 
 ## Layout
 
-- `crates/shared` — asset schemas, rules engine, combat, protocol (`cargo test -p rexsilvae-shared`)
+- `crates/shared` — asset schemas, rules engine, combat, protocol (`cargo test -p rexsilvae-shared`;
+  balance report: `cargo test -p rexsilvae-shared --test balance -- --ignored --nocapture`)
 - `crates/server` — authoritative game server + LAN website + static file server
 - `crates/client` — Bevy client (native and wasm32)
-- `assets/` — every card, tile, faction, die and event as editable TOML + art
-  (`tools/generate_assets.py` regenerates missing placeholder files)
+- `assets/` — every card, hero, item, tile, ruin and faction as editable TOML + art
+  (`tools/generate_assets.py` paints missing placeholder pictures)

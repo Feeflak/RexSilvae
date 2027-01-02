@@ -1,0 +1,16 @@
+[Required]
+title = "Plate Armor"
+slot = "armor"
+uses = 8
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#7a7f86"
+flavor = "Walking is a commitment."
+copies = 2
+
+[Bonus]
+hp = 3
+initiative = -2
+
+[Buy]
+metal = 5

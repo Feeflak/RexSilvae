@@ -1,6 +1,6 @@
 [Required]
 title = "Bounty of the Wild"
-description = "Add 3 random tier-2 cards to your hand. Gets <destroyed> after use."
+description = "Add 2 random tier-2 cards to your hand. Gets <destroyed> after use."
 tier = 3
 ilustration = "./ilustration.png"
 accent = "#8e44ad"

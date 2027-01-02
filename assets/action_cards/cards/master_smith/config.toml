@@ -1,0 +1,22 @@
+[Required]
+title = "Master Smith"
+description = "<repair> every weapon and armor of one hero completely."
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#8e44ad"
+view = "map"
+flavor = "Good as new. Better, in places."
+market = true
+copies = 1
+faction = ""
+
+[Play]
+ap = 1
+metal = 1
+
+[Effect]
+repair_hero = 20
+
+[Buy]
+wood = 2
+metal = 2

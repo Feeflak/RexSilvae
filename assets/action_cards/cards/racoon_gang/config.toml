@@ -6,7 +6,7 @@ ilustration = "./ilustration.png"
 accent = "#aeb6bf"
 flavor = "Yoink!"
 market = true
-copies = 2
+copies = 1
 faction = ""
 
 [Play]

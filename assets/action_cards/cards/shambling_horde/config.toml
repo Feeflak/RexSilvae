@@ -1,6 +1,6 @@
 [Required]
 title = "Shambling Horde"
-description = "<move> an army 1 tile and <recruit> 1 Dead Militia into it."
+description = "<move> a hero 2 tiles. A Risen Forager joins it there."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#1e8449"
@@ -11,12 +11,12 @@ copies = 1
 faction = "zombie_fungus"
 
 [Play]
-ap = 1
+ap = 2
 food = 2
 
 [Effect]
-move = 1
-recruit = { unit = "dead_militia", count = 1 }
+move = 2
+recruit = { hero = "dead_militia", count = 1 }
 
 [Buy]
 food = 3

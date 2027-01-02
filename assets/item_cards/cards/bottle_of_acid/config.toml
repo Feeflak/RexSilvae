@@ -1,0 +1,19 @@
+[Required]
+title = "Bottle of Acid"
+slot = "secondary"
+uses = 2
+classes = ["rogue"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#3f6f8f"
+flavor = "Do not shake. Do not anything."
+copies = 1
+
+[[Action]]
+name = "Into the Wound"
+target = "enemy"
+detonate = { effect = "bleeding", times = 3 }
+
+[Buy]
+food = 2
+salt = 1

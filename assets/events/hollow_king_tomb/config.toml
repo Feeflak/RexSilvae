@@ -1,13 +1,13 @@
 [Required]
 title = "Tomb of the Hollow King"
 description = "The last Rex Silvae sleeps here. So do his guards."
-ring = [1, 1]
+levels = [2]
 weight = 2
 
 [[Option]]
 label = "Loot the tomb"
 reward = { steel = 1, metal = 2 }
-spawn_neutrals = { bandit_warband = 1 }
+spawn_guards = { crow_bandit = 2 }
 description = "Grave-robbers were already inside."
 
 [[Option]]

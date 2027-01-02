@@ -1,0 +1,34 @@
+# Carried by a player's first hero of this class.
+starting_items = ["axe", "meditation_book", "leather_armor", "bandage", "healing_herbs"]
+
+[Required]
+title = "Berserk"
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#a93226"
+flavor = "Has never once read the plan."
+starter = true
+market = true
+copies = 2
+
+[Stats]
+hp = 12
+initiative = 4
+regen = 2
+
+[[Action]]
+name = "Scream"
+target = "self"
+apply = { marked = 2, strength = 5 }
+
+[[Action]]
+name = "Grab the Blade"
+target = "self"
+parry = true
+parry_damage = 5
+retaliate = 3
+retaliate_apply = { daze = 2 }
+
+[Buy]
+food = 12
+wood = 3

@@ -1,5 +1,5 @@
-//! The 3D table: hex tiles (with flip animation), resource nodes, buildings,
-//! palaces, the Heartwood, army banners, station props and world-anchored labels.
+//! The 3D table: hex tiles, resource nodes, ruins, palaces, the
+//! Heartwood, hero banners, what lies on each tile, station props and world-anchored labels.
 
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
@@ -11,7 +11,7 @@ use bevy::math::Affine2;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use rexsilvae_shared::assets::AssetPack;
-use rexsilvae_shared::types::{Army, HexCoord, Side, Tile, TileState};
+use rexsilvae_shared::types::{Hero, HexCoord, Side, Tile};
 
 use crate::camera::{CamRig, MainCamera, station_pos, world};
 use crate::gfx::Gfx;
@@ -32,7 +32,7 @@ impl Plugin for BoardPlugin {
             .add_systems(Startup, (setup_meshes, setup_table).chain())
             .add_systems(
                 Update,
-                (sync_board, animate_flips, animate_pop, animate_highlights, position_labels)
+                (sync_board, sync_stock_labels, animate_pop, animate_highlights, position_labels)
                     .chain()
                     .run_if(in_state(Screen::Game)),
             )
@@ -45,8 +45,8 @@ impl Plugin for BoardPlugin {
 #[derive(Resource, Default, PartialEq)]
 pub struct Highlights {
     pub tiles: HashSet<HexCoord>,
-    pub armies: HashSet<u64>,
-    pub selected_army: Option<u64>,
+    pub heroes: HashSet<u64>,
+    pub selected_hero: Option<u64>,
     pub selected_tile: Option<HexCoord>,
 }
 
@@ -83,20 +83,15 @@ pub struct BoardMeshes {
 #[derive(Component)]
 pub struct TileVisual {
     pub coord: HexCoord,
-    state: TileState,
     content_sig: String,
-    army_sig: String,
-    revealed_shown: bool,
+    hero_sig: String,
 }
-
-#[derive(Component)]
-struct TileBody;
 
 #[derive(Component)]
 struct TileContent;
 
 #[derive(Component)]
-struct TileArmies;
+struct TileHeroes;
 
 #[derive(Component)]
 struct OwnerRing;
@@ -106,14 +101,12 @@ struct FlashRing(HexCoord);
 
 #[derive(Component)]
 pub struct BannerVisual {
-    pub army: u64,
+    pub hero: u64,
 }
 
+/// What lies on a tile, and the text it was built from.
 #[derive(Component)]
-struct Flip {
-    t: f32,
-    tile: Entity,
-}
+struct StockLabel(HexCoord, String);
 
 #[derive(Component)]
 struct PopIn {
@@ -342,11 +335,11 @@ fn setup_table(
         NotShadowCaster,
         UiAction::Nav(View::Map),
     ));
-    for (v, size) in [(View::Deck, Vec2::new(15.0, 8.6)), (View::Army, Vec2::new(15.0, 18.0))] {
+    for (v, size) in [(View::Deck, Vec2::new(15.0, 8.6)), (View::Heroes, Vec2::new(15.0, 18.0))] {
         commands.spawn((
             Mesh3d(meshes.add(Cuboid::new(size.x, 0.05, size.y))),
             MeshMaterial3d(unseen.clone()),
-            Transform::from_translation(station_pos(v) + Vec3::new(if v == View::Deck { 0.4 } else { 0.0 }, -0.08, if v == View::Army { 1.0 } else { 0.0 })),
+            Transform::from_translation(station_pos(v) + Vec3::new(if v == View::Deck { 0.4 } else { 0.0 }, -0.08, if v == View::Heroes { 1.0 } else { 0.0 })),
             NotShadowCaster,
             UiAction::Nav(v),
         ));
@@ -360,13 +353,13 @@ fn setup_table(
         UiAction::Nav(View::Market),
     ));
     // Dice codex prop: a book and some dice.
-    let back_red = color_mat(&mut cache, &mut mats, "#7a3b3b");
+    let book = color_mat(&mut cache, &mut mats, "#7a3b3b");
     let gold = color_mat(&mut cache, &mut mats, "#d4ac0d");
     let p = station_pos(View::Codex);
     commands
         .spawn((Transform::from_translation(p), Visibility::default(), UiAction::Nav(View::Codex)))
         .with_children(|s| {
-            s.spawn(part(&m, &m.cube, back_red.clone(), Transform::from_xyz(-0.6, 0.15, 0.0).with_scale(Vec3::new(1.8, 0.3, 2.4)).with_rotation(Quat::from_rotation_y(-0.2))));
+            s.spawn(part(&m, &m.cube, book.clone(), Transform::from_xyz(-0.6, 0.15, 0.0).with_scale(Vec3::new(1.8, 0.3, 2.4)).with_rotation(Quat::from_rotation_y(-0.2))));
             s.spawn(part(&m, &m.cube, gold.clone(), Transform::from_xyz(-0.6, 0.31, 0.0).with_scale(Vec3::new(0.6, 0.02, 0.6)).with_rotation(Quat::from_rotation_y(-0.2))));
             for (i, c) in ["#c0392b", "#2980b9", "#8e44ad", "#27ae60", "#f39c12"].iter().enumerate() {
                 let mat = color_mat(&mut cache, &mut mats, c);
@@ -377,9 +370,9 @@ fn setup_table(
 
     for (v, title, pos) in [
         (View::Deck, "Deck", station_pos(View::Deck) + Vec3::new(0.0, 1.0, -5.2)),
-        (View::Army, "Armies", station_pos(View::Army) + Vec3::new(0.0, 1.0, -10.5)),
+        (View::Heroes, "Heroes", station_pos(View::Heroes) + Vec3::new(0.0, 1.0, -10.5)),
         (View::Market, "Market", station_pos(View::Market) + Vec3::new(0.0, 1.0, -4.6)),
-        (View::Codex, "Wheel Codex", station_pos(View::Codex) + Vec3::new(0.0, 2.0, 0.0)),
+        (View::Codex, "Combat Codex", station_pos(View::Codex) + Vec3::new(0.0, 2.0, 0.0)),
         (View::Map, "Map", Vec3::new(0.0, 0.5, -8.8)),
     ] {
         commands.spawn((
@@ -425,11 +418,11 @@ fn tile_material(cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, se
 }
 
 fn content_sig(t: &Tile) -> String {
-    format!("{}|{:?}|{:?}|{:?}", t.config_id, t.nodes, t.buildings.iter().map(|b| (&b.config_id, b.active)).collect::<Vec<_>>(), t.palace_of)
+    format!("{}|{:?}|{:?}|{:?}", t.config_id, t.nodes, t.ruin, t.palace_of)
 }
 
-fn army_sig(t: &Tile) -> String {
-    t.armies.iter().map(|a| format!("{}:{:?}:{}", a.id, a.owner, a.units.len())).collect::<Vec<_>>().join(",")
+fn hero_sig(t: &Tile) -> String {
+    t.heroes.iter().map(|h| format!("{}:{:?}", h.id, h.owner)).collect::<Vec<_>>().join(",")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -443,9 +436,8 @@ fn sync_board(
     root: Res<AssetsRoot>,
     mut tiles: Query<(Entity, &mut TileVisual, &Children)>,
     mut banner: ResMut<Banner>,
-    bodies: Query<Entity, With<TileBody>>,
     contents: Query<Entity, With<TileContent>>,
-    army_groups: Query<Entity, With<TileArmies>>,
+    hero_groups: Query<Entity, With<TileHeroes>>,
     rings: Query<Entity, With<OwnerRing>>,
     gfx: Res<Gfx>,
     mut seen: Local<u64>,
@@ -480,17 +472,16 @@ fn sync_board(
         let Some(&entity) = existing.get(&tile.coord) else {
             spawned_any = true;
             // New tile.
-            let revealed = tile.state != TileState::FaceDown;
             let top = tile_material(&mut cache, &mut mats, &server, &root, assets, tile, gfx.flat_board);
             let mut ec = commands.spawn((
                 BoardEntity,
-                TileVisual { coord: tile.coord, state: tile.state, content_sig: String::new(), army_sig: String::new(), revealed_shown: revealed },
+                TileVisual { coord: tile.coord, content_sig: String::new(), hero_sig: String::new() },
                 Transform::from_translation(world(tile.coord) + Vec3::Y * TILE_H / 2.0),
                 Visibility::default(),
                 UiAction::Tile(tile.coord),
             ));
             ec.with_children(|t| {
-                t.spawn((TileBody, Transform::from_rotation(if revealed { Quat::IDENTITY } else { Quat::from_rotation_x(PI) }), Visibility::default()))
+                t.spawn((Transform::default(), Visibility::default()))
                     .with_children(|b| {
                         b.spawn((Mesh3d(m.top.clone()), MeshMaterial3d(top)));
                         if gfx.flat_board {
@@ -506,37 +497,17 @@ fn sync_board(
         };
         let Ok((_, mut tv, children)) = tiles.get_mut(entity) else { continue };
 
-        // Flip when a tile gets revealed.
-        if tv.state == TileState::FaceDown && tile.state != TileState::FaceDown {
-            let top = tile_material(&mut cache, &mut mats, &server, &root, assets, tile, gfx.flat_board);
-            for c in children.iter() {
-                if let Ok(body) = bodies.get(c) {
-                    commands.entity(body).insert(Flip { t: 0.0, tile: entity });
-                    // Swap in the real top texture now that the config is known.
-                    commands.entity(body).with_children(|b| {
-                        b.spawn((Mesh3d(m.top.clone()), MeshMaterial3d(top.clone()), Transform::from_xyz(0.0, 0.001, 0.0)));
-                    });
-                }
-            }
-            tv.revealed_shown = false;
-        }
-        tv.state = tile.state;
-
-        // Owner ring.
+        // Homes are ringed in their player's colour.
         for c in children.iter() {
             if rings.get(c).is_ok() {
                 commands.entity(c).despawn();
             }
         }
-        if let Some(owner) = tile.owner() {
+        if let Some(owner) = tile.palace_of {
             let mat = mats.add(StandardMaterial { base_color: player_color(owner), emissive: (player_color(owner).to_linear() * 0.6), unlit: true, cull_mode: None, ..default() });
             commands.entity(entity).with_children(|t| {
                 t.spawn((OwnerRing, Mesh3d(m.ring.clone()), MeshMaterial3d(mat), Transform::from_xyz(0.0, TILE_H / 2.0 + 0.012, 0.0), Pickable::IGNORE));
             });
-        }
-
-        if !tv.revealed_shown {
-            continue; // contents appear once the flip finishes
         }
 
         let csig = content_sig(tile);
@@ -552,27 +523,27 @@ fn sync_board(
             let id = content.id();
             commands.entity(entity).add_child(id);
         }
-        let asig = army_sig(tile);
-        if tv.army_sig != asig {
-            tv.army_sig = asig;
+        let hsig = hero_sig(tile);
+        if tv.hero_sig != hsig {
+            tv.hero_sig = hsig;
             for c in children.iter() {
-                if army_groups.get(c).is_ok() {
+                if hero_groups.get(c).is_ok() {
                     commands.entity(c).despawn();
                 }
             }
-            if tile.armies.is_empty() {
+            if tile.heroes.is_empty() {
                 continue;
             }
-            let mut group = commands.spawn((TileArmies, Transform::from_xyz(0.0, TILE_H / 2.0, 0.0), Visibility::default()));
-            let n = tile.armies.len();
+            let mut group = commands.spawn((TileHeroes, Transform::from_xyz(0.0, TILE_H / 2.0, 0.0), Visibility::default()));
+            let n = tile.heroes.len();
             group.with_children(|g| {
-                for (i, army) in tile.armies.iter().enumerate() {
-                    let offset = army_offset(i, n, tile.coord == HexCoord::CENTER);
-                    let color = match army.owner {
+                for (i, hero) in tile.heroes.iter().enumerate() {
+                    let offset = hero_offset(i, n, tile.coord == HexCoord::CENTER);
+                    let color = match hero.owner {
                         Side::Player(p) => view.players.get(p).map(|pl| pl.color.clone()).unwrap_or_default(),
-                        Side::Neutral => if army.title.contains("Coalition") { "#922b21".into() } else { "#7f8c8d".into() },
+                        Side::Neutral => if hero.config_id.starts_with("coalition") { "#922b21".into() } else { "#7f8c8d".into() },
                     };
-                    spawn_banner(g, &m, &mut banner, &mut cache, &mut mats, army, &color, offset, gfx.flat_board);
+                    spawn_banner(g, &m, &mut banner, &mut cache, &mut mats, hero, &color, offset, gfx.flat_board);
                 }
             });
             let gid = group.id();
@@ -585,17 +556,65 @@ fn sync_board(
     }
 }
 
-fn army_offset(i: usize, n: usize, center: bool) -> Vec3 {
+/// Show on the map what has piled up on every tile.
+fn sync_stock_labels(mut commands: Commands, client: Res<Client>, fonts: Res<Fonts>, icons: Res<Icons>, labels: Query<(Entity, &StockLabel)>, mut seen: Local<u64>) {
+    if *seen == client.version && !labels.is_empty() {
+        return;
+    }
+    *seen = client.version;
+    let Some(view) = &client.view else { return };
+    let mut shown: HashMap<HexCoord, (Entity, &str)> = labels.iter().map(|(e, l)| (l.0, (e, l.1.as_str()))).collect();
+    for tile in view.tiles.values() {
+        let mut sig = tile.stock.describe();
+        if !tile.loot.is_empty() {
+            sig += &format!(", {} items", tile.loot.len());
+        }
+        match shown.remove(&tile.coord) {
+            Some((_, old)) if old == sig => continue,
+            Some((e, _)) => commands.entity(e).despawn(),
+            None => {}
+        }
+        let empty = tile.stock.is_empty() && tile.loot.is_empty();
+        commands
+            .spawn((
+                BoardEntity,
+                StockLabel(tile.coord, sig),
+                WorldLabel { pos: world(tile.coord) + Vec3::new(0.0, TILE_H, 0.66), views: &[View::Map] },
+                Node { position_type: PositionType::Absolute, column_gap: px(4), padding: UiRect::axes(px(5), px(1)), border_radius: BorderRadius::all(px(7)), align_items: AlignItems::Center, ..default() },
+                BackgroundColor(Color::srgba(0.05, 0.07, 0.05, if empty { 0.0 } else { 0.72 })),
+                GlobalZIndex(-4),
+                Pickable::IGNORE,
+            ))
+            .with_children(|l| {
+                for (m, v) in tile.stock.nonzero() {
+                    l.spawn((ImageNode::new(icons.get(m.key())), Node { width: px(15), height: px(15), ..default() }, Pickable::IGNORE));
+                    l.spawn((bold(&fonts, v.to_string(), 13.0, INK), Pickable::IGNORE));
+                }
+                if !tile.loot.is_empty() {
+                    l.spawn((bold(&fonts, format!("+{} items", tile.loot.len()), 12.0, GOLD), Pickable::IGNORE));
+                }
+            });
+    }
+    for (e, _) in shown.into_values() {
+        commands.entity(e).despawn();
+    }
+}
+
+fn hero_offset(i: usize, n: usize, center: bool) -> Vec3 {
     if center {
         let a = i as f32 * TAU / n.max(1) as f32 + 0.6;
         return Vec3::new(a.cos() * 0.6, 0.0, a.sin() * 0.6);
     }
     // The flag hangs to the right of its pole, so the group sits a little left.
-    let x = (i as f32 - (n as f32 - 1.0) / 2.0) * 0.5 - 0.16;
-    Vec3::new(x, 0.0, 0.18)
+    // Big parties stand closer together, in two rows.
+    let per_row = if n > 4 { n.div_ceil(2) } else { n };
+    let (row, col) = (i / per_row, i % per_row);
+    let in_row = if row == 0 { per_row } else { n - per_row };
+    let step = (1.1 / in_row.max(2) as f32).min(0.45);
+    Vec3::new((col as f32 - (in_row as f32 - 1.0) / 2.0) * step - 0.16, 0.0, 0.3 - row as f32 * 0.38)
 }
 
-/// The army banner modelled in Onshape, prepared by `tools/make_banner.py`.
+/// The hero banner modelled in Onshape, prepared by `tools/make_banner.py`.
 #[derive(Resource)]
 struct Banner {
     pole: Handle<Mesh>,
@@ -656,9 +675,9 @@ fn setup_banner(mut commands: Commands, mut mats: ResMut<Assets<StandardMaterial
 }
 
 #[allow(clippy::too_many_arguments)]
-fn spawn_banner(g: &mut ChildSpawnerCommands, m: &BoardMeshes, banner: &mut Banner, cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, army: &Army, color: &str, offset: Vec3, is_flat: bool) {
+fn spawn_banner(g: &mut ChildSpawnerCommands, m: &BoardMeshes, banner: &mut Banner, cache: &mut BoardCache, mats: &mut Assets<StandardMaterial>, hero: &Hero, color: &str, offset: Vec3, is_flat: bool) {
     // The sheet holds 0-99, ten to a row.
-    let index = army.index % 100;
+    let index = hero.index % 100;
     let numbers = banner.numbers.clone();
     let number = banner
         .number_mats
@@ -675,7 +694,7 @@ fn spawn_banner(g: &mut ChildSpawnerCommands, m: &BoardMeshes, banner: &mut Bann
             })
         })
         .clone();
-    let root = (BannerVisual { army: army.id }, UiAction::Army(army.id), Transform::from_translation(offset), Visibility::default());
+    let root = (BannerVisual { hero: hero.id }, UiAction::Hero(hero.id), Transform::from_translation(offset), Visibility::default());
     if is_flat {
         let team = flat_mat(cache, mats, color);
         g.spawn(root).with_children(|b| {
@@ -694,13 +713,10 @@ fn spawn_banner(g: &mut ChildSpawnerCommands, m: &BoardMeshes, banner: &mut Bann
             b.spawn((Mesh3d(banner.pole.clone()), MeshMaterial3d(banner.wood.clone())));
             b.spawn((Mesh3d(banner.flag.clone()), MeshMaterial3d(cloth)));
             b.spawn((Mesh3d(banner.number.clone()), MeshMaterial3d(number), NotShadowCaster));
-            // Soldiers: one small figure per few units.
-            let figures = army.units.len().div_ceil(3).min(6);
-            for k in 0..figures {
-                let a = k as f32 * 1.2 + 2.0;
-                let mat = color_mat(cache, mats, color);
-                b.spawn(part(m, &m.ball, mat, Transform::from_xyz(a.cos() * 0.16, 0.08, a.sin() * 0.12 + 0.06).with_scale(Vec3::splat(0.09))));
-            }
+            // The hero at the foot of the pole.
+            let body = color_mat(cache, mats, color);
+            b.spawn(part(m, &m.cyl, body.clone(), Transform::from_xyz(0.02, 0.07, 0.1).with_scale(Vec3::new(0.1, 0.14, 0.1))));
+            b.spawn(part(m, &m.ball, body, Transform::from_xyz(0.02, 0.18, 0.1).with_scale(Vec3::splat(0.1))));
         });
 }
 
@@ -750,30 +766,31 @@ fn spawn_contents(
             }
         });
     }
-    for (i, b) in tile.buildings.iter().enumerate() {
-        let a = PI * 0.15 + i as f32 * 0.7;
-        let pos = Vec3::new(a.cos() * 0.5, 0.0, a.sin() * 0.45);
-        let color = assets.building(&b.config_id).map(|c| c.required.accent.clone()).unwrap_or("#888".into());
-        let wall_color = if b.active { "#d9c9a3" } else { "#6b6b6b" };
-        let mut e = c.spawn((Transform::from_translation(pos), Visibility::default()));
-        if pop {
-            e.insert((PopIn { t: 0.0, delay, target: Vec3::ONE }, Transform::from_translation(pos).with_scale(Vec3::ZERO)));
-            delay += 0.12;
-        }
+    if let Some((ruin, cfg)) = tile.ruin.as_ref().and_then(|r| assets.ruins.get(&r.config_id).map(|c| (r, c))) {
+        let level = cfg.required.level.max(1) as usize;
+        // Gold glints on ruins nobody has explored yet.
+        let (stone, top) = if ruin.explored { ("#6f6a60", "#57534b") } else { ("#a59c86", "#d4ac0d") };
+        let at = Vec3::new(0.3, 0.0, -0.32);
         if is_flat {
-            let (wall, roof) = (flat_mat(cache, mats, wall_color), flat_mat(cache, mats, &color));
-            e.with_children(|h| {
-                h.spawn(flat(&m.square, wall, Vec2::ZERO, 0.34, 2));
-                h.spawn(flat(&m.square, roof, Vec2::ZERO, 0.2, 3));
+            c.spawn(flat(&m.square, flat_mat(cache, mats, stone), at.xz(), 0.3 + 0.1 * level as f32, 2));
+            c.spawn(flat(&m.triangle, flat_mat(cache, mats, top), at.xz(), 0.16 + 0.08 * level as f32, 3));
+        } else {
+            let (stone, top) = (color_mat(cache, mats, stone), color_mat(cache, mats, top));
+            c.spawn((Transform::from_translation(at), Visibility::default())).with_children(|r| {
+                // Broken columns; a second storey for level 2.
+                for k in 0..3 + level {
+                    let a = k as f32 * TAU / (3 + level) as f32;
+                    let h = 0.16 + 0.1 * ((k * 7 % 4) as f32) / 3.0 + 0.08 * level as f32;
+                    let (x, z) = (a.cos() * 0.19, a.sin() * 0.19);
+                    r.spawn(part(m, &m.cyl, stone.clone(), Transform::from_xyz(x, h / 2.0, z).with_scale(Vec3::new(0.08, h, 0.08))));
+                }
+                r.spawn(part(m, &m.cube, stone.clone(), Transform::from_xyz(0.0, 0.03, 0.0).with_scale(Vec3::new(0.5, 0.06, 0.5))));
+                r.spawn(part(m, &m.cube, stone, Transform::from_xyz(0.0, 0.12, 0.0).with_scale(Vec3::new(0.18, 0.18, 0.14))));
+                for k in 0..level {
+                    r.spawn(part(m, &m.roof, top.clone(), Transform::from_xyz(0.0, 0.3 + k as f32 * 0.14, 0.0).with_scale(Vec3::new(0.24 - 0.06 * k as f32, 0.18, 0.24 - 0.06 * k as f32))));
+                }
             });
-            continue;
         }
-        let wall = color_mat(cache, mats, wall_color);
-        let roof = color_mat(cache, mats, &color);
-        e.with_children(|h| {
-            h.spawn(part(m, &m.cube, wall, Transform::from_xyz(0.0, 0.08, 0.0).with_scale(Vec3::new(0.22, 0.16, 0.2))));
-            h.spawn(part(m, &m.roof, roof, Transform::from_xyz(0.0, 0.22, 0.0).with_scale(Vec3::new(0.34, 0.14, 0.32)).with_rotation(Quat::from_rotation_y(PI / 4.0))));
-        });
     }
     if let Some(p) = tile.palace_of {
         let color = player_colors.get(p).cloned().unwrap_or("#888".into());
@@ -788,7 +805,7 @@ fn spawn_contents(
     let model = assets.tiles.get(&tile.config_id).map(|t| t.required.model.as_str()).unwrap_or("");
     if model == "great_oak" {
         if is_flat {
-            // Under the armies, which stand in a circle around the centre.
+            // Under the heroes, which stand in a circle around the centre.
             c.spawn(flat(&m.disc, flat_mat(cache, mats, "#7cb342"), Vec2::ZERO, 0.8, 1));
             c.spawn(flat(&m.disc, flat_mat(cache, mats, "#d4ac0d"), Vec2::ZERO, 0.35, 2));
         } else {
@@ -881,37 +898,6 @@ fn great_oak(c: &mut ChildSpawnerCommands, m: &BoardMeshes, cache: &mut BoardCac
 
 // --------------------------------------------------------------- animation
 
-fn animate_flips(
-    mut commands: Commands,
-    time: Res<Time>,
-    rig: Res<CamRig>,
-    mut q: Query<(Entity, &mut Flip, &mut Transform)>,
-    mut tiles: Query<&mut TileVisual>,
-    mut client: ResMut<Client>,
-) {
-    let secs = client.assets.as_ref().map(|a| a.ui.animation.tile_flip_seconds).unwrap_or(1.1).max(0.05);
-    for (e, mut f, mut tf) in &mut q {
-        f.t = (f.t + time.delta_secs() * rig.anim_speed / secs).min(1.0);
-        let t = f.t;
-        // lift (0-0.3) → rotate (0.2-0.8) → drop (0.7-1.0)
-        let lift = if t < 0.3 { t / 0.3 } else if t > 0.7 { (1.0 - t) / 0.3 } else { 1.0 };
-        let rot = ((t - 0.2) / 0.6).clamp(0.0, 1.0);
-        let rot = rot * rot * (3.0 - 2.0 * rot);
-        tf.translation.y = lift * 0.9;
-        tf.rotation = Quat::from_rotation_x(PI * (1.0 - rot));
-        if f.t >= 1.0 {
-            commands.entity(e).remove::<Flip>();
-            if let Ok(mut tv) = tiles.get_mut(f.tile) {
-                tv.revealed_shown = true;
-                tv.content_sig.clear();
-                tv.army_sig.clear();
-            }
-            // Force a board re-sync so the contents pop in.
-            client.version += 1;
-        }
-    }
-}
-
 fn animate_pop(mut commands: Commands, time: Res<Time>, rig: Res<CamRig>, mut q: Query<(Entity, &mut PopIn, &mut Transform)>) {
     for (e, mut p, mut tf) in &mut q {
         if p.delay > 0.0 {
@@ -951,9 +937,9 @@ fn animate_highlights(
         }
     }
     for (b, mut tf) in &mut banners {
-        let s = if hl.selected_army == Some(b.army) {
+        let s = if hl.selected_hero == Some(b.hero) {
             1.35
-        } else if hl.armies.contains(&b.army) {
+        } else if hl.heroes.contains(&b.hero) {
             1.0 + 0.25 * pulse
         } else {
             1.0
@@ -971,8 +957,10 @@ fn position_labels(
     let Ok((camera, cam_tf)) = cam.single() else { return };
     for (l, mut node, mut vis, computed) in &mut labels {
         let visible_view = l.views.contains(&rig.view);
+        // Labels are drawn over everything, so keep the map's off the hand.
+        let over_hand = |p: Vec2| l.views == [View::Map] && camera.logical_viewport_size().is_some_and(|v| p.y > v.y * 0.84);
         match camera.world_to_viewport(cam_tf, l.pos) {
-            Ok(p) if visible_view => {
+            Ok(p) if visible_view && !over_hand(p) => {
                 let size = computed.size() * computed.inverse_scale_factor();
                 // Viewport positions are unscaled; `px` values are not.
                 let p = p / ui_scale.0;

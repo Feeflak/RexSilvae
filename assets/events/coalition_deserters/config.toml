@@ -1,13 +1,13 @@
 [Required]
 title = "Coalition Deserters"
 description = "Three footmen in torn lion tabards, hiding from their own army."
-ring = [1, 2]
+levels = [2]
 weight = 2
 
 [[Option]]
-label = "Recruit them"
+label = "Recruit one"
 cost = { food = 4 }
-recruit = { coalition_footman = 2 }
+recruit = { coalition_footman = 1 }
 
 [[Option]]
 label = "Interrogate them"

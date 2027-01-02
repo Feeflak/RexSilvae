@@ -1,0 +1,19 @@
+[Required]
+title = "Small Shield"
+slot = "secondary"
+uses = 3
+classes = ["paladin"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#3f6f8f"
+flavor = "Better than your arm."
+copies = 1
+
+[[Action]]
+name = "Quick Block"
+target = "self"
+apply = { defense = 2 }
+second_action = true
+
+[Buy]
+wood = 3

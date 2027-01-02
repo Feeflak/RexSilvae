@@ -1,7 +1,7 @@
 [Required]
 title = "Birch Meadow"
 ring = [2, 3]
-weight = 3
+weight = 4
 color = "#7dab55"
 ilustration = "./ilustration.png"
 

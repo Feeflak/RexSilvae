@@ -1,0 +1,20 @@
+[Required]
+title = "Foraging Party"
+description = "One hero <gather>s everything lying on its tile right now."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+flavor = "The whole forest is invited. The bears bring dessert."
+market = true
+copies = 3
+faction = ""
+view = "map"
+
+[Play]
+ap = 1
+
+[Effect]
+gather = true
+
+[Buy]
+food = 3

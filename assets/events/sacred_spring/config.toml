@@ -1,7 +1,7 @@
 [Required]
 title = "Sacred Spring"
 description = "Clear water bubbling from white stones. The forest feels calmer here."
-ring = [1, 2]
+levels = [1, 2]
 weight = 2
 
 [[Option]]
@@ -9,7 +9,7 @@ label = "Bottle the water"
 reward = { food = 3 }
 
 [[Option]]
-label = "Consecrate the land"
-cost = { ap = 1, food = 2 }
-integrate = true
-description = "If no enemy stands here, the tile becomes yours."
+label = "Fill your flasks"
+cost = { ap = 1 }
+items = ["healing_herbs"]
+description = "Healing Herbs for your stash."

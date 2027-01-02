@@ -1,13 +1,10 @@
 [Required]
 title = "Elder Grove"
 ring = [1, 1]
-weight = 2
+weight = 1
 color = "#2e6b34"
 ilustration = "./ilustration.png"
 
 [Nodes]
-old_oaks = 2
+old_oaks = 1
 mushroom_field = 1
-
-[Neutrals]
-awakened_grove = 1

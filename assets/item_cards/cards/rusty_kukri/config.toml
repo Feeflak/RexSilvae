@@ -1,0 +1,22 @@
+[Required]
+title = "Rusty Kukri"
+slot = "primary"
+uses = 5
+classes = ["plague_doctor"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#8e5b3a"
+flavor = "The rust is a feature."
+copies = 1
+
+[[Action]]
+name = "Slice"
+target = "enemy"
+hit = [2, 2]
+damage = 3
+apply = { bleeding = 2 }
+chance = [{ effect = "infection", points = 1, hit = [3, 8] }]
+
+[Buy]
+wood = 3
+metal = 1

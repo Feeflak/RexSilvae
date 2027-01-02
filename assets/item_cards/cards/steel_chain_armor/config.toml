@@ -1,0 +1,13 @@
+[Required]
+title = "Steel Chain Armor"
+slot = "armor"
+uses = 12
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#7a7f86"
+flavor = "Jingles expensively."
+copies = 1
+
+[Buy]
+metal = 3
+steel = 1

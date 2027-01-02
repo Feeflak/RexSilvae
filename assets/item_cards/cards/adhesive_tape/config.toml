@@ -1,0 +1,19 @@
+[Required]
+title = "Adhesive Tape"
+slot = "utility"
+uses = 2
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#5f8a4f"
+flavor = "Medicine, allegedly."
+copies = 2
+
+[[Action]]
+name = "Tape It Shut"
+target = "friend"
+reduce = { bleeding = 3 }
+second_action = true
+
+[Buy]
+food = 2
+wood = 1

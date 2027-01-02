@@ -1,0 +1,24 @@
+[Required]
+title = "Risen Forager"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#566573"
+flavor = "They don't complain about the rations."
+market = false
+faction = "zombie_fungus"
+
+[Stats]
+hp = 4
+initiative = 1
+regen = 1
+
+[[Action]]
+name = "Claw"
+target = "enemy"
+hit = [4, 4]
+damage = 2
+
+[[Action]]
+name = "Shamble in the Way"
+target = "ally"
+guard = true

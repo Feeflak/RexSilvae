@@ -4,16 +4,16 @@
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use rexsilvae_shared::assets::{AssetPack, TileTarget};
+use rexsilvae_shared::assets::AssetPack;
 use rexsilvae_shared::state::{GameView, TurnAction};
-use rexsilvae_shared::types::{CardKind, Material, NotificationKind, Phase, Side, TileState};
+use rexsilvae_shared::types::{Material, NotificationKind, Phase};
 
 use crate::camera::CamRig;
 use crate::camera::MainCamera;
 use crate::card3d::{Card3d, CardAssets, CardKey, CardTextures, GlowState, Spawn3d};
 use crate::cards::Ctx;
 use crate::gfx::Gfx;
-use crate::play::{Play, Step, compute_step, step_hint};
+use crate::play::{Play, Step, compute_step, my_item, step_hint};
 use crate::prefs;
 use crate::theme::*;
 use crate::{Client, Screen, Toast, UiAction, UiVersion, View};
@@ -260,7 +260,7 @@ fn status_line(view: &GameView) -> String {
             if me.passed {
                 "You passed — waiting for the others to finish the round".into()
             } else if me.has_pending_event {
-                "Choose how to resolve your exploration".into()
+                "Choose what you do in the ruin".into()
             } else if me.submitted {
                 let waiting: Vec<&str> = view.players.iter().filter(|p| !p.passed && !p.submitted).map(|p| p.name.as_str()).collect();
                 format!("Waiting for {}", if waiting.is_empty() { "the turn to resolve".to_string() } else { waiting.join(", ") })
@@ -322,7 +322,7 @@ fn build_hud(
                 event_modal(root, &mut ctx, view, &ev.event_id);
             }
             if let Some(sel) = &play.sel {
-                if compute_step(sel, assets, view) == Step::Opponent {
+                if compute_step(sel, assets) == Step::Opponent {
                     opponent_modal(root, &mut ctx, view, me);
                 }
             }
@@ -354,12 +354,15 @@ fn top_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, curr
     .with_children(|bar| {
         // Navigation (the "back to Overview" button sits first).
         bar.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|nav| {
-            for v in [View::Overview, View::Map, View::Army, View::Market, View::Deck, View::Codex] {
+            for v in [View::Overview, View::Map, View::Heroes, View::Market, View::Deck, View::Codex] {
                 if in_combat && v != View::Codex {
                     continue;
                 }
                 let bg = if v == current { Color::srgb(0.55, 0.45, 0.15) } else { Color::srgb(0.17, 0.24, 0.19) };
-                button(nav, fonts, v.label(), UiAction::Nav(v), bg, 13.0);
+                // Items nobody carries are easy to forget.
+                let stash = view.me.stash.len();
+                let label = if v == View::Heroes && stash > 0 { format!("{} (stash {stash})", v.label()) } else { v.label().to_string() };
+                button(nav, fonts, &label, UiAction::Nav(v), bg, 13.0);
             }
             if in_combat && current == View::Codex {
                 button(nav, fonts, "Back to battle", UiAction::Nav(View::Combat), BUTTON, 13.0);
@@ -434,7 +437,7 @@ fn action_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, p
     ))
     .with_children(|bar| match &play.sel {
         Some(sel) => {
-            let step = compute_step(sel, assets, view);
+            let step = compute_step(sel, assets);
             bar.spawn((txt(fonts, step_hint(step, sel, view, assets), 16.0, INK), Node { flex_grow: 1.0, ..default() }));
             button(bar, fonts, "Cancel", UiAction::Cancel, BUTTON_DANGER, 15.0);
             match step {
@@ -446,6 +449,14 @@ fn action_bar(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, p
                 }
                 _ => {}
             }
+        }
+        None if play.equip.is_some() => {
+            let (item, holder) = play.equip.and_then(|uid| my_item(view, uid)).map(|(i, h)| (assets.item_title(&i.config_id), h)).unwrap_or(("item", None));
+            bar.spawn((txt(fonts, format!("{item}: click a flashing hero to hand it over"), 16.0, INK), Node { flex_grow: 1.0, ..default() }));
+            if holder.is_some() {
+                button(bar, fonts, "To the stash", UiAction::ToStash, BUTTON, 15.0);
+            }
+            button(bar, fonts, "Cancel", UiAction::Cancel, BUTTON_DANGER, 15.0);
         }
         None => {
             bar.spawn((txt(fonts, status_line(view), 16.0, INK), Node { flex_grow: 1.0, ..default() }));
@@ -521,35 +532,47 @@ fn tile_inspector(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameVie
         BorderColor::all(LINE),
     ))
     .with_children(|p| {
-        if tile.state == TileState::FaceDown {
-            p.spawn(bold(fonts, format!("Unexplored tile {c}"), 17.0, GOLD));
-            p.spawn(txt(fonts, "Explore it with a Scout card to reveal its resources, garrison and an event.", 13.0, INK));
-            return;
-        }
         let cfg = assets.tiles.get(&tile.config_id);
-        p.spawn(bold(fonts, format!("Tile {c}"), 18.0, GOLD));
-        let owner = match tile.owner() {
-            Some(o) => format!("Owned by {}", view.players[o].name),
-            None => "Unclaimed".into(),
-        };
-        p.spawn(txt(fonts, format!("Ring {} · {owner}", c.ring()), 12.0, MUTED));
+        p.spawn(bold(fonts, cfg.map(|t| t.required.title.clone()).unwrap_or_default(), 18.0, GOLD));
+        let home = tile.palace_of.map(|o| format!(" · home of {}", view.players[o].name)).unwrap_or_default();
+        p.spawn(txt(fonts, format!("Tile {c}{home}"), 12.0, MUTED));
         if let Some(d) = cfg.map(|t| t.required.description.as_str()).filter(|d| !d.is_empty()) {
             p.spawn(txt(fonts, d, 13.0, INK));
         }
-        for n in &tile.nodes {
-            if let Some(nc) = assets.nodes.get(n) {
-                p.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-                    r.spawn(txt(fonts, nc.required.title.clone(), 13.0, INK));
-                    cost_row(r, fonts, icons, &nc.production.materials, 12.0, INK);
-                });
+        let materials = |p: &mut ChildSpawnerCommands, label: &str, res: &rexsilvae_shared::types::Resources, size: f32| {
+            p.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                r.spawn(txt(fonts, label, size, INK));
+                if res.is_empty() {
+                    r.spawn(txt(fonts, "nothing", size, MUTED));
+                } else {
+                    cost_row(r, fonts, icons, res, size, INK);
+                }
+            });
+        };
+        materials(p, "Waiting to be gathered:", &tile.stock, 15.0);
+        materials(p, "Grows every round:", &assets.production(&tile.nodes), 13.0);
+        if !tile.loot.is_empty() {
+            let names: Vec<&str> = tile.loot.iter().map(|i| assets.item_title(&i.config_id)).collect();
+            p.spawn(txt(fonts, format!("Items here: {}", names.join(", ")), 13.0, GOLD));
+        }
+        if let Some((ruin, r)) = tile.ruin.as_ref().and_then(|r| assets.ruins.get(&r.config_id).map(|c| (r, c))) {
+            let state = if ruin.explored { "explored" } else { "unexplored" };
+            p.spawn(bold(fonts, format!("{} · level {} ruin, {state}", r.required.title, r.required.level), 14.0, GOLD));
+            p.spawn(txt(fonts, r.required.description.clone(), 12.0, MUTED));
+            if !ruin.explored {
+                let guards: Vec<String> = r.guards.iter().map(|(g, n)| {
+                    let title = assets.packs.get(g).map(|p| p.title.as_str()).unwrap_or_else(|| assets.hero_title(g));
+                    if *n > 1 { format!("{n}× {title}") } else { title.to_string() }
+                }).collect();
+                p.spawn(txt(fonts, format!("Guards: {}", guards.join(", ")), 13.0, Color::srgb(0.95, 0.55, 0.45)));
+                materials(p, "Loot:", &r.loot, 13.0);
+                p.spawn(txt(fonts, format!("and {} item(s)", r.required.item_tiers.len()), 13.0, INK));
+                materials(p, "Afterwards grows:", &assets.production(&rexsilvae_shared::map_gen::expand(&r.nodes)), 13.0);
             }
         }
-        for b in &tile.buildings {
-            let t = assets.building(&b.config_id).map(|x| x.required.title.clone()).unwrap_or_default();
-            p.spawn(txt(fonts, format!("🏠 {t}{}", if b.active { "" } else { " (inactive)" }), 13.0, INK));
-        }
-        for a in &tile.armies {
-            p.spawn(txt(fonts, format!("⚑ {} — {} units", crate::cards::army_title(view, a), a.units.len()), 13.0, INK));
+        for h in &tile.heroes {
+            let max = rexsilvae_shared::combat::stats(h, assets).hp;
+            p.spawn(txt(fonts, format!("⚑ {} · ♥{}/{max}", crate::cards::hero_title(view, assets, h), h.hp), 13.0, INK));
         }
     });
 }
@@ -569,7 +592,7 @@ fn event_modal(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, 
     let Some(ev) = ctx.assets.events.get(event_id) else { return };
     modal_backdrop(root).with_children(|b| {
         b.spawn((Node { width: px(640), ..panel_node() }, BackgroundColor(PANEL), BorderColor::all(GOLD))).with_children(|p| {
-            p.spawn(txt(fonts, "Exploration event", 13.0, MUTED));
+            p.spawn(txt(fonts, "In the ruin", 13.0, MUTED));
             p.spawn(serif(fonts, ev.required.title.clone(), 30.0, GOLD));
             p.spawn(txt(fonts, ev.required.description.clone(), 16.0, INK));
             for (i, o) in ev.options.iter().enumerate() {
@@ -603,19 +626,17 @@ fn event_modal(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameView, 
                             let t = ctx.assets.card(c).map(|x| x.required.title.as_str()).unwrap_or(c);
                             r.spawn(txt(fonts, format!("+ card: {t}"), 13.0, GOLD));
                         }
-                        for (u, n) in &o.recruit {
-                            let t = ctx.assets.unit(u).map(|x| x.required.title.as_str()).unwrap_or(u);
-                            r.spawn(txt(fonts, format!("+{n}× {t} join your army"), 13.0, Color::srgb(0.55, 0.9, 0.55)));
+                        for i in &o.items {
+                            r.spawn(txt(fonts, format!("+ item: {}", ctx.assets.item_title(i)), 13.0, GOLD));
                         }
-                        for (s, n) in &o.spawn_neutrals {
-                            let units: i32 = ctx.assets.neutral_armies.get(s).map(|x| x.units.values().sum()).unwrap_or(1);
-                            r.spawn(txt(fonts, format!("⚠ {n}× neutral army ({units} units) appears here"), 13.0, Color::srgb(0.95, 0.55, 0.45)));
+                        for (h, n) in &o.recruit {
+                            r.spawn(txt(fonts, format!("+{n} {} joins you", ctx.assets.hero_title(h)), 13.0, Color::srgb(0.55, 0.9, 0.55)));
                         }
-                        if o.clear_neutrals {
-                            r.spawn(txt(fonts, "Neutrals here leave", 13.0, INK));
+                        for (h, n) in &o.spawn_guards {
+                            r.spawn(txt(fonts, format!("⚠ {n} more {} guards the ruin", ctx.assets.hero_title(h)), 13.0, Color::srgb(0.95, 0.55, 0.45)));
                         }
-                        if o.integrate {
-                            r.spawn(txt(fonts, "Integrate this tile if it is free", 13.0, GOLD));
+                        if o.clear_guards {
+                            r.spawn(txt(fonts, "The guards leave", 13.0, INK));
                         }
                     });
                 });
@@ -655,7 +676,7 @@ fn winner_overlay(root: &mut ChildSpawnerCommands, ctx: &mut Ctx, view: &GameVie
 
 fn hand_sig(view: &GameView, play: &Play, assets: &AssetPack, rig_view: View) -> String {
     let sel = play.sel.as_ref();
-    let step = sel.map(|s| compute_step(s, assets, view));
+    let step = sel.map(|s| compute_step(s, assets));
     format!(
         "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
         view.me.hand.iter().map(|c| c.uid).collect::<Vec<_>>(),
@@ -760,7 +781,7 @@ fn build_hand(
     }
     let dealing = view.round != *last_round && *last_round != 0;
     *last_round = view.round;
-    let step = play.sel.as_ref().map(|s| compute_step(s, assets, view));
+    let step = play.sel.as_ref().map(|s| compute_step(s, assets));
     let picking_cards = matches!(step, Some(Step::Cards(_)));
     let n = view.me.hand.len();
     let hc = &assets.ui.hand;
@@ -796,7 +817,7 @@ fn build_hand(
                     c3.delay = 0.35 + i as f32 * deal_interval;
                     c3.spawn_from = Some(rest.translation + Vec3::new(-4.5, -0.6, 0.0));
                 }
-                let key = CardKey { kind: CardKind::Action, id: card.config_id.clone(), price: false };
+                let key = CardKey::action(&card.config_id);
                 sp.card(root, key, c3, !picking_cards && !playable, (UiAction::HandCard(card.uid), BlocksCamera));
             }
             // Stored (off-hand) cards, separated on the right.
@@ -804,27 +825,10 @@ fn build_hand(
                 let rest = Transform::from_xyz(layout.stored_x + k as f32 * STORED_STEP, height + 0.04, -HAND_DEPTH).with_rotation(face_cam).with_scale(Vec3::splat(hc.stored_card_scale));
                 let selected = play.sel.as_ref().is_some_and(|s| s.card_uid == card.uid);
                 let c3 = Card3d { rest, hover_offset: Vec3::new(layout.hover_shift(rest.translation.x, hc.stored_card_scale * hc.stored_hover_scale), hc.hover_lift, HOVER_PULL), hover_scale: hc.stored_hover_scale, glow: if selected { GlowState::Selected } else { GlowState::None }, delay: 0.0, spawn_from: None };
-                let key = CardKey { kind: CardKind::Action, id: card.config_id.clone(), price: false };
+                let key = CardKey::action(&card.config_id);
                 sp.card(root, key, c3, false, (UiAction::HandCard(card.uid), BlocksCamera));
             }
         })
         .id();
     commands.entity(cam).add_child(hand_root);
-}
-
-/// Helper for panels: is this tile-target step active?
-#[allow(dead_code)]
-pub fn is_tile_step(step: Option<Step>) -> Option<TileTarget> {
-    match step {
-        Some(Step::Tile(k, _)) => Some(k),
-        _ => None,
-    }
-}
-
-#[allow(dead_code)]
-fn side_name(view: &GameView, s: Side) -> String {
-    match s {
-        Side::Player(p) => view.players[p].name.clone(),
-        Side::Neutral => "Neutrals".into(),
-    }
 }

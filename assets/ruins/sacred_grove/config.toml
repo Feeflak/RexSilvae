@@ -1,0 +1,18 @@
+[Required]
+title = "Sunken Sanctuary"
+description = "The trees have grown through the altar, and they are awake."
+level = 2
+weight = 1
+item_tiers = [2, 2]
+
+[Guards]
+awakened_grove = 1
+
+[Loot]
+wood = 8
+food = 6
+steel = 1
+
+[Nodes]
+old_oaks = 1
+wild_hive = 1

@@ -4,12 +4,11 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
-use crate::assets::{AssetPack, AssetsResult};
-use crate::combat::{ArmyLosses, CombatState, CombatView};
+use crate::assets::{AssetPack, AssetsResult, MarketCard};
+use crate::combat::{BattleRecord, CombatState, CombatView};
 use crate::map_gen::generate_map;
 use crate::types::{
-    CardInstance, CardKind, HexCoord, Material, Notification, NotificationKind, Phase, Resources, Side, Tile,
-    TileState,
+    CardInstance, Hero, HexCoord, ItemInstance, Notification, NotificationKind, Phase, Resources, Side, Tile,
 };
 
 pub const PLAYER_COLORS: [&str; 6] = ["#e74c3c", "#3498db", "#f1c40f", "#9b59b6", "#1abc9c", "#e67e22"];
@@ -19,7 +18,6 @@ pub struct Settings {
     pub animation_speed: f32,
     pub map_radius: i32,
     pub win_points: u32,
-    pub max_combat_rounds: u32,
 }
 
 impl Settings {
@@ -29,7 +27,6 @@ impl Settings {
             animation_speed: 1.0,
             map_radius: r.map_radius,
             win_points: r.win_points,
-            max_combat_rounds: r.max_combat_rounds,
         }
     }
 }
@@ -38,16 +35,15 @@ impl Settings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Counters {
     pub next_uid: u64,
-    pub next_army: u64,
+    pub next_hero: u64,
     pub next_entry: u64,
-    pub next_built: u64,
     pub next_notification: u64,
     pub next_neutral_index: u32,
 }
 
 impl Default for Counters {
     fn default() -> Self {
-        Self { next_uid: 1, next_army: 1, next_entry: 1, next_built: 1, next_notification: 1, next_neutral_index: 1 }
+        Self { next_uid: 1, next_hero: 1, next_entry: 1, next_notification: 1, next_neutral_index: 1 }
     }
 }
 
@@ -57,19 +53,14 @@ impl Counters {
         self.next_uid += 1;
         v
     }
-    pub fn army(&mut self) -> u64 {
-        let v = self.next_army;
-        self.next_army += 1;
+    pub fn hero(&mut self) -> u64 {
+        let v = self.next_hero;
+        self.next_hero += 1;
         v
     }
     pub fn entry(&mut self) -> u64 {
         let v = self.next_entry;
         self.next_entry += 1;
-        v
-    }
-    pub fn built(&mut self) -> u64 {
-        let v = self.next_built;
-        self.next_built += 1;
         v
     }
     pub fn neutral_index(&mut self) -> u32 {
@@ -90,6 +81,8 @@ pub struct PlayerState {
     pub id: usize,
     pub name: String,
     pub faction: String,
+    /// Class of the first hero, and of its replacement if all heroes die.
+    pub class: String,
     pub color: String,
     pub resources: Resources,
     pub deck: Vec<CardInstance>,
@@ -97,30 +90,32 @@ pub struct PlayerState {
     pub discard: Vec<CardInstance>,
     pub reserved: Vec<CardInstance>,
     pub destroyed: Vec<CardInstance>,
+    /// Items no hero is carrying.
+    #[serde(default)]
+    pub stash: Vec<ItemInstance>,
     pub passed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submitted: Option<TurnAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_event: Option<PendingEvent>,
     pub win_points: u32,
-    pub next_army_index: u32,
+    pub next_hero_index: u32,
     #[serde(default)]
     pub combats_this_round: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarketPick {
-    pub kind: CardKind,
     pub index: usize,
-    /// Card id at that slot when chosen (detects a stale pick).
-    pub card_id: String,
+    /// Card at that slot when chosen (detects a stale pick).
+    pub card: MarketCard,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayAction {
     pub card_uid: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub army: Option<u64>,
+    pub hero: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tile: Option<HexCoord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -137,28 +132,24 @@ pub enum TurnAction {
     Play(PlayAction),
 }
 
+/// The market: one deck of action cards, items and heroes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarketState {
-    pub decks: BTreeMap<String, Vec<String>>,
-    pub hands: BTreeMap<String, Vec<String>>,
-    pub discards: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub deck: Vec<MarketCard>,
+    #[serde(default)]
+    pub hand: Vec<MarketCard>,
+    #[serde(default)]
+    pub discard: Vec<MarketCard>,
 }
 
-impl MarketState {
-    pub fn hand(&self, kind: CardKind) -> &[String] {
-        self.hands.get(kind.as_str()).map(|v| v.as_slice()).unwrap_or(&[])
-    }
-}
-
-/// Projected end-of-round income for one player (spec 3.2).
+/// What a player would receive if the round ended now (spec 3.2).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IncomeReport {
-    /// Net material income including AP (AP replaces, other materials add).
+    /// AP from the palace (replaces what is left), and what heroes would gather
+    /// from tiles they hold alone.
     pub income: Resources,
-    pub upkeep: Resources,
     pub draw: i32,
-    /// (tile key, building index) of buildings that would be inactive.
-    pub inactive: Vec<(String, usize)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -173,10 +164,13 @@ pub struct GameState {
     pub players: Vec<PlayerState>,
     pub tiles: BTreeMap<String, Tile>,
     pub market: MarketState,
+    /// Market slots bought while the current turn resolves.
+    #[serde(skip)]
+    pub(crate) sold: Vec<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combat: Option<CombatState>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub battle_losses: Vec<ArmyLosses>,
+    pub battle_report: Vec<BattleRecord>,
     pub notifications: Vec<Notification>,
     pub log: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -190,6 +184,7 @@ impl GameState {
         settings: Settings,
         player_names: Vec<String>,
         factions: Vec<String>,
+        classes: Vec<String>,
         assets: &AssetPack,
         seed: u64,
     ) -> Self {
@@ -205,8 +200,9 @@ impl GameState {
             players: vec![],
             tiles: BTreeMap::new(),
             market: MarketState::default(),
+            sold: vec![],
             combat: None,
-            battle_losses: Vec::new(),
+            battle_report: Vec::new(),
             notifications: Vec::new(),
             log: Vec::new(),
             winner: None,
@@ -214,7 +210,7 @@ impl GameState {
         };
 
         let mut rng = state.rng();
-        state.tiles = generate_map(assets, state.settings.map_radius, &factions, &mut rng, &mut state.ids);
+        state.tiles = generate_map(assets, state.settings.map_radius, &factions, &classes, &mut rng, &mut state.ids);
 
         let mut used_colors: Vec<String> = Vec::new();
         for (i, (name, faction_id)) in player_names.iter().zip(factions.iter()).enumerate() {
@@ -236,6 +232,7 @@ impl GameState {
                 id: i,
                 name: name.clone(),
                 faction: faction_id.clone(),
+                class: classes[i].clone(),
                 color,
                 resources: cfg.start.clone(),
                 deck,
@@ -243,22 +240,18 @@ impl GameState {
                 discard: vec![],
                 reserved: vec![],
                 destroyed: vec![],
+                stash: vec![],
                 passed: false,
                 submitted: None,
                 pending_event: None,
                 win_points: 0,
-                next_army_index: 2,
+                next_hero_index: 2,
                 combats_this_round: 0,
             });
         }
 
-        for kind in CardKind::ALL {
-            let mut pool = assets.market_pool(kind);
-            shuffle(&mut pool, &mut rng);
-            state.market.decks.insert(kind.as_str().into(), pool);
-            state.market.hands.insert(kind.as_str().into(), vec![]);
-            state.market.discards.insert(kind.as_str().into(), vec![]);
-        }
+        state.market.deck = assets.market_pool();
+        shuffle(&mut state.market.deck, &mut rng);
         state.refill_market(assets);
 
         // First round: AP from income, draw the opening hand.
@@ -304,16 +297,16 @@ impl GameState {
         self.players.iter().filter(|p| !p.passed).map(|p| p.id).collect()
     }
 
-    pub fn find_army_tile(&self, army_id: u64) -> Option<HexCoord> {
-        self.tiles.values().find(|t| t.armies.iter().any(|a| a.id == army_id)).map(|t| t.coord)
+    pub fn find_hero_tile(&self, hero: u64) -> Option<HexCoord> {
+        self.tiles.values().find(|t| t.heroes.iter().any(|h| h.id == hero)).map(|t| t.coord)
     }
 
-    pub fn army(&self, army_id: u64) -> Option<&crate::types::Army> {
-        self.tiles.values().find_map(|t| t.armies.iter().find(|a| a.id == army_id))
+    pub fn hero(&self, id: u64) -> Option<&Hero> {
+        self.tiles.values().find_map(|t| t.heroes.iter().find(|h| h.id == id))
     }
 
-    pub fn army_mut(&mut self, army_id: u64) -> Option<&mut crate::types::Army> {
-        self.tiles.values_mut().find_map(|t| t.armies.iter_mut().find(|a| a.id == army_id))
+    pub fn hero_mut(&mut self, id: u64) -> Option<&mut Hero> {
+        self.tiles.values_mut().find_map(|t| t.heroes.iter_mut().find(|h| h.id == id))
     }
 
     pub fn reserve_slots(&self, p: usize, assets: &AssetPack) -> usize {
@@ -321,13 +314,6 @@ impl GameState {
             .settings
             .reserve_slots
             .unwrap_or(assets.rules.settings.reserve_slots)
-    }
-
-    pub fn building_slots(&self, coord: HexCoord, assets: &AssetPack) -> usize {
-        self.tile(coord)
-            .and_then(|t| assets.tiles.get(&t.config_id))
-            .and_then(|c| c.required.building_slots)
-            .unwrap_or(assets.rules.settings.building_slots)
     }
 
     /// Draw `count` cards, reshuffling the discard pile into the deck when empty.
@@ -351,113 +337,40 @@ impl GameState {
         drawn
     }
 
-    /// Top each market section's hand back up to its size from its deck,
-    /// reshuffling the section's discard pile when the deck runs out.
+    /// Top the market's hand back up from its deck, reshuffling the discard pile
+    /// when the deck runs out.
     pub fn refill_market(&mut self, assets: &AssetPack) {
-        for kind in CardKind::ALL {
-            let key = kind.as_str().to_string();
-            let size = assets.rules.market.hand_size(kind);
-            loop {
-                if self.market.hands[&key].len() >= size {
+        while self.market.hand.len() < assets.rules.market.hand {
+            if self.market.deck.is_empty() {
+                let mut pile = std::mem::take(&mut self.market.discard);
+                if pile.is_empty() {
                     break;
                 }
-                if self.market.decks[&key].is_empty() {
-                    let mut pile = std::mem::take(self.market.discards.get_mut(&key).unwrap());
-                    if pile.is_empty() {
-                        break;
-                    }
-                    let mut rng = self.rng();
-                    shuffle(&mut pile, &mut rng);
-                    self.market.decks.insert(key.clone(), pile);
-                }
-                let card = self.market.decks.get_mut(&key).unwrap().pop().unwrap();
-                self.market.hands.get_mut(&key).unwrap().push(card);
+                let mut rng = self.rng();
+                shuffle(&mut pile, &mut rng);
+                self.market.deck = pile;
             }
+            self.market.hand.extend(self.market.deck.pop());
         }
     }
 
-    /// Income projection: palace + nodes + active buildings, with buildings
-    /// deactivated oldest-first while any material would go negative (spec 3.2).
+    /// Faction bonus for gathering a tile.
+    pub fn gather_bonus(&self, p: usize, tile: &Tile, assets: &AssetPack) -> Resources {
+        let hooks = &assets.factions[&self.players[p].faction].hooks;
+        let node = &hooks.gather_bonus_node;
+        let applies = node.is_empty() || tile.nodes.iter().any(|n| assets.nodes.get(n).is_some_and(|c| c.required.kind == *node));
+        if applies { hooks.gather_bonus.clone() } else { Resources::default() }
+    }
+
     pub fn income_report(&self, p: usize, assets: &AssetPack) -> IncomeReport {
         let faction = &assets.factions[&self.players[p].faction];
-        let mut base = faction.palace.production.clone();
-        let mut draw = faction.settings.draw_per_round;
-
-        // (tile key, idx, built_order, cfg)
-        let mut buildings: Vec<(String, usize, u64, &crate::assets::BuildingConfig, Resources)> = Vec::new();
-        for (key, tile) in &self.tiles {
-            if tile.owner() != Some(p) {
-                continue;
-            }
-            for node in &tile.nodes {
-                if let Some(cfg) = assets.nodes.get(node) {
-                    base.add_all(&cfg.production.materials);
-                }
-            }
-            for (i, b) in tile.buildings.iter().enumerate() {
-                let Some(cfg) = assets.building(&b.config_id) else { continue };
-                // Production including bonus from matching nodes on the same tile.
-                let mut prod = cfg.production.materials.clone();
-                if let Some(bonus) = &cfg.bonus {
-                    let matching = tile
-                        .nodes
-                        .iter()
-                        .filter(|n| assets.nodes.get(*n).is_some_and(|nc| nc.required.kind == bonus.node_kind))
-                        .count() as i32;
-                    prod.add_all(&bonus.per_node.scaled(matching));
-                }
-                buildings.push((key.clone(), i, b.built_order, cfg, prod));
-            }
+        let mut income = faction.palace.production.clone();
+        for tile in self.tiles.values().filter(|t| t.sides() == [Side::Player(p)] && t.heroes.iter().any(|h| !h.retreated)) {
+            income.add_all(&tile.stock);
+            income.add_all(&assets.production(&tile.nodes));
+            income.add_all(&self.gather_bonus(p, tile, assets));
         }
-        buildings.sort_by_key(|b| b.2);
-        let mut active = vec![true; buildings.len()];
-        let stored = &self.players[p].resources;
-        loop {
-            let mut net = base.clone();
-            for (i, b) in buildings.iter().enumerate() {
-                if active[i] {
-                    net.add_all(&b.4);
-                    net.sub_all(&b.3.upkeep);
-                }
-            }
-            let negative: Vec<Material> = Material::ALL
-                .into_iter()
-                .filter(|m| {
-                    if *m == Material::Ap {
-                        net.ap < 0
-                    } else {
-                        stored.get(*m) + net.get(*m) < 0
-                    }
-                })
-                .collect();
-            if negative.is_empty() {
-                break;
-            }
-            let victim = buildings
-                .iter()
-                .enumerate()
-                .find(|(i, b)| active[*i] && negative.iter().any(|m| b.3.upkeep.get(*m) > 0))
-                .map(|(i, _)| i);
-            match victim {
-                Some(i) => active[i] = false,
-                None => break,
-            }
-        }
-        let mut report = IncomeReport::default();
-        let mut net = base;
-        for (i, b) in buildings.iter().enumerate() {
-            if active[i] {
-                net.add_all(&b.4);
-                net.sub_all(&b.3.upkeep);
-                report.upkeep.add_all(&b.3.upkeep);
-                draw += b.3.production.draw;
-            } else {
-                report.inactive.push((b.0.clone(), b.1));
-            }
-        }
-        report.income = net;
-        report.draw = draw.max(0);
-        report
+        IncomeReport { income, draw: faction.settings.draw_per_round.max(0) }
     }
 
     // -------------------------------------------------------------- persistence
@@ -514,14 +427,21 @@ pub struct GameView {
     pub settings: Settings,
     pub players: Vec<PublicPlayer>,
     pub tiles: BTreeMap<String, Tile>,
-    pub market: MarketState,
+    pub market: MarketView,
     pub me: PrivateView,
     pub combat: Option<CombatView>,
-    /// Losses of the latest round's battles.
-    pub battle_losses: Vec<ArmyLosses>,
+    /// How the latest round's battles ended for everyone in them.
+    pub battle_report: Vec<BattleRecord>,
     pub notifications: Vec<Notification>,
     pub log: Vec<String>,
     pub winner: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MarketView {
+    pub deck_count: usize,
+    pub hand: Vec<MarketCard>,
+    pub discard: Vec<MarketCard>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -548,6 +468,7 @@ pub struct PrivateView {
     pub reserved: Vec<CardInstance>,
     pub discard: Vec<CardInstance>,
     pub destroyed: Vec<CardInstance>,
+    pub stash: Vec<ItemInstance>,
     /// Deck contents sorted by id (draw order stays secret).
     pub deck: Vec<String>,
     pub submitted: Option<TurnAction>,
@@ -559,26 +480,6 @@ pub struct PrivateView {
 impl GameState {
     pub fn view_for(&self, player: usize, assets: &AssetPack, connected: &[bool]) -> GameView {
         let me = &self.players[player];
-        let tiles = self
-            .tiles
-            .iter()
-            .map(|(k, t)| {
-                if t.state == TileState::FaceDown {
-                    // Contents of unexplored tiles are hidden from everyone.
-                    (k.clone(), Tile {
-                        coord: t.coord,
-                        config_id: String::new(),
-                        state: TileState::FaceDown,
-                        nodes: vec![],
-                        armies: vec![],
-                        buildings: vec![],
-                        palace_of: None,
-                    })
-                } else {
-                    (k.clone(), t.clone())
-                }
-            })
-            .collect();
         let mut deck: Vec<String> = me.deck.iter().map(|c| c.config_id.clone()).collect();
         deck.sort();
         GameView {
@@ -607,25 +508,26 @@ impl GameState {
                     connected: connected.get(p.id).copied().unwrap_or(false),
                 })
                 .collect(),
-            tiles,
-            market: MarketState {
-                decks: self.market.decks.iter().map(|(k, v)| (k.clone(), vec![String::new(); v.len()])).collect(),
-                hands: self.market.hands.clone(),
-                discards: self.market.discards.clone(),
+            tiles: self.tiles.clone(),
+            market: MarketView {
+                deck_count: self.market.deck.len(),
+                hand: self.market.hand.clone(),
+                discard: self.market.discard.clone(),
             },
             me: PrivateView {
                 hand: me.hand.clone(),
                 reserved: me.reserved.clone(),
                 discard: me.discard.clone(),
                 destroyed: me.destroyed.clone(),
+                stash: me.stash.clone(),
                 deck,
                 submitted: me.submitted.clone(),
                 pending_event: me.pending_event.clone(),
                 income: self.income_report(player, assets),
                 reserve_slots: self.reserve_slots(player, assets),
             },
-            combat: self.combat.as_ref().map(|c| c.view_for(player, self)),
-            battle_losses: self.battle_losses.clone(),
+            combat: self.combat.as_ref().and_then(|c| c.view_for(player)),
+            battle_report: self.battle_report.clone(),
             notifications: self
                 .notifications
                 .iter()

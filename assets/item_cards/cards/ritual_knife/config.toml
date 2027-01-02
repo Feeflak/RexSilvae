@@ -1,0 +1,28 @@
+[Required]
+title = "Ritual Knife"
+slot = "primary"
+uses = 5
+classes = ["blood_occultist"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#8e5b3a"
+flavor = "Engraved with somebody else's name."
+copies = 1
+
+[[Action]]
+name = "Cut"
+target = "enemy"
+hit = [5, 4]
+damage = 2
+apply = { bleeding = 1 }
+
+[[Action]]
+name = "Sip"
+target = "enemy"
+hit = [4, 4]
+damage = 3
+leech = 100
+
+[Buy]
+wood = 2
+metal = 1

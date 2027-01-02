@@ -5,27 +5,34 @@
 use serde::{Deserialize, Serialize};
 
 use crate::assets::AssetPack;
-use crate::combat::HitAssignment;
+use crate::combat::Order;
 use crate::state::{GameView, TurnAction};
-use crate::types::Strategy;
 
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 pub const DEFAULT_PORT: u16 = 7979;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ClientMessage {
     // Lobby
     ChooseFaction(String),
+    /// Class of the player's first hero.
+    ChooseClass(String),
     UpdateSettings(LobbySettings),
     StartGame,
     // Board round
     SubmitTurn(TurnAction),
     RetractTurn,
     ChooseEventOption(usize),
+    /// Give an item to one of your heroes, or (`None`) put it in the stash.
+    /// Free, and possible at any time during the board round.
+    MoveItem { item: u64, hero: Option<u64> },
     // Combat
-    SubmitStrategy { army_id: u64, strategy: Strategy },
+    SubmitOrder { hero: u64, order: Order },
     SpinWheel(usize),
-    AssignHits(HitAssignment),
+    /// Every wheel has stopped: apply the strike.
+    ResolveStrike,
+    /// Redirect the lethal hit onto this item.
+    AbsorbHit { item: u64 },
     Ping,
 }
 
@@ -55,6 +62,7 @@ pub struct LobbySettings {
 pub struct LobbyPlayer {
     pub name: String,
     pub faction: Option<String>,
+    pub class: Option<String>,
     pub connected: bool,
 }
 

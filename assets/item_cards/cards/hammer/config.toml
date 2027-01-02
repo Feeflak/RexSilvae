@@ -1,0 +1,22 @@
+[Required]
+title = "Hammer"
+slot = "primary"
+uses = 7
+classes = ["berserk"]
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#8e5b3a"
+flavor = "Parry this."
+copies = 1
+
+[[Action]]
+name = "Blunt Force"
+target = "enemy"
+hit = [6, 4]
+damage = 4
+ignore_parry = true
+ignore_defense = true
+
+[Buy]
+wood = 4
+metal = 2

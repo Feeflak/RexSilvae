@@ -181,10 +181,16 @@ pub fn setup_theme(mut commands: Commands, server: Res<AssetServer>, root: Res<A
     let game = font("RexSilvaeDisplay.ttf");
     commands.insert_resource(Fonts { regular: game.clone(), bold: game.clone(), serif: game });
     let mut icons = Icons::default();
-    for name in ["ap", "food", "wood", "metal", "steel", "salt", "draw", "supply", "hp", "star", "win", "move", "recruit", "build", "explore", "integrate", "destroyed", "discard", "store", "heal"] {
+    for name in ["ap", "food", "wood", "metal", "steel", "salt", "draw", "move", "recruit", "explore", "destroyed", "discard", "store", "heal", "gather", "repair"].into_iter().chain(rexsilvae_shared::types::Effect::ALL.map(|e| e.key())) {
         let p = format!("ui/icons/{name}.png");
         if root.exists(&p) {
             icons.map.insert(name.to_string(), load_smooth(&mut commands, &server, p));
+        }
+    }
+    // Card text looks icons up by the printed name.
+    for e in rexsilvae_shared::types::Effect::ALL {
+        if let Some(icon) = icons.map.get(e.key()).cloned() {
+            icons.map.insert(e.name().to_lowercase(), icon);
         }
     }
     commands.insert_resource(icons);
@@ -273,24 +279,6 @@ pub fn button(parent: &mut ChildSpawnerCommands, fonts: &Fonts, label: &str, act
             b.spawn(bold(fonts, label, size, INK));
         })
         .id()
-}
-
-pub fn disabled_button(parent: &mut ChildSpawnerCommands, fonts: &Fonts, label: &str, size: f32) {
-    parent
-        .spawn((
-            Node {
-                padding: UiRect::axes(px(size * 0.9), px(size * 0.45)),
-                min_height: px(size * 2.4),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                border_radius: BorderRadius::all(px(10.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.3, 0.3, 0.3, 0.6)),
-        ))
-        .with_children(|b| {
-            b.spawn(bold(fonts, label, size, MUTED));
-        });
 }
 
 pub fn panel_node() -> Node {

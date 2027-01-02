@@ -22,16 +22,15 @@ hover_lift = 0.6
 card_spacing = 1.1
 row_spacing = 2.3
 
-[army]
+[heroes]
 hover_scale = 1.4
 hover_lift = 0.8
-cascade = 0.25             # visible strip of each stacked unit card
 
 [camera]
 map_distance = 13.0
 market_distance = 9.5
 deck_distance = 11.0
-army_distance = 16.0
+heroes_distance = 16.0
 min_distance = 4.0         # closest zoom
 max_distance = 40.0        # zooming out past this returns to the Overview
 pan_speed = 1.0
@@ -42,7 +41,6 @@ transition_time = 1.0      # higher = slower view changes
 speed = 1.0                # base speed; adjustable in-game under Settings
 deal_interval = 0.28       # seconds between cards when a new hand is dealt
 round_end_deck_seconds = 2.6
-tile_flip_seconds = 1.1
 hover_speed = 12.0         # how snappily hovered cards move
 
 [notifications]

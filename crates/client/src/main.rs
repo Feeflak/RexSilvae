@@ -35,7 +35,7 @@ use bevy::window::WindowResolution;
 use rexsilvae_shared::assets::AssetPack;
 use rexsilvae_shared::protocol::{LobbyView, ServerMessage};
 use rexsilvae_shared::state::GameView;
-use rexsilvae_shared::types::{CardKind, HexCoord, NotificationKind};
+use rexsilvae_shared::types::{HexCoord, NotificationKind};
 
 use crate::net::{Net, NetEvent};
 use crate::theme::AssetsRoot;
@@ -50,14 +50,18 @@ pub enum UiAction {
     FocusField(connect::Field),
     Connect { create: bool },
     ChooseFaction(String),
+    ChooseClass(String),
     StartGame,
     Radius(i32),
     WinPoints(i32),
     Disconnect,
     // Board round
     HandCard(u64),
-    Market(CardKind, usize),
-    Army(u64),
+    Market(usize),
+    Hero(u64),
+    /// An item card: equip it, repair it, or let it take a hit.
+    Item(u64),
+    ToStash,
     Tile(HexCoord),
     PileCard(u64),
     Opponent(usize),
@@ -72,12 +76,8 @@ pub enum UiAction {
     HandHeight(i32),
     Graphics(gfx::GfxOption),
     // Combat
-    StrategyPick { army: u64, kind: combat_ui::StratKind },
+    PickAction { hero: u64, pick: combat_ui::Pick },
     SpinWheel,
-    HitUnit(usize),
-    HitUndo,
-    HitAuto,
-    HitConfirm,
     HideReport,
     None,
 }
@@ -88,7 +88,7 @@ pub enum View {
     Overview,
     Map,
     Deck,
-    Army,
+    Heroes,
     Market,
     Codex,
     Combat,
@@ -100,9 +100,9 @@ impl View {
             View::Overview => "Overview",
             View::Map => "Map",
             View::Deck => "Deck",
-            View::Army => "Armies",
+            View::Heroes => "Heroes",
             View::Market => "Market",
-            View::Codex => "Wheel Codex",
+            View::Codex => "Combat Codex",
             View::Combat => "Battle",
         }
     }
@@ -110,7 +110,7 @@ impl View {
         match s {
             "map" => Some(View::Map),
             "deck" => Some(View::Deck),
-            "army" | "armies" => Some(View::Army),
+            "hero" | "heroes" => Some(View::Heroes),
             "market" => Some(View::Market),
             "codex" => Some(View::Codex),
             _ => None,

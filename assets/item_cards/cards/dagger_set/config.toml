@@ -1,0 +1,27 @@
+[Required]
+title = "Dagger Set"
+slot = "primary"
+uses = 5
+classes = ["rogue"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#8e5b3a"
+flavor = "Count them. Count them again."
+copies = 1
+
+[[Action]]
+name = "Throw"
+target = "enemy"
+hit = [3, 4]
+damage = 3
+ignore_retaliation = true
+
+[[Action]]
+name = "Double Trouble"
+target = "enemy"
+hit = [3, 4]
+damage = 5
+
+[Buy]
+wood = 2
+metal = 1

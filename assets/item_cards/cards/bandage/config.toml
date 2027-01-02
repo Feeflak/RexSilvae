@@ -1,0 +1,17 @@
+[Required]
+title = "Bandage"
+slot = "utility"
+uses = 2
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5f8a4f"
+flavor = "Clean side in."
+copies = 2
+
+[[Action]]
+name = "Dress Wounds"
+target = "friend"
+reduce = { bleeding = 3 }
+
+[Buy]
+food = 2

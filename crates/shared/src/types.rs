@@ -1,9 +1,9 @@
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// The six materials of Rex Silvae. Supply is deliberately NOT a material: it is
-/// a per-army stock (spec 3.3).
+/// The six materials of Rex Silvae.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Material {
@@ -245,7 +245,7 @@ impl fmt::Display for Side {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct HexCoord {
     pub q: i32,
     pub r: i32,
@@ -294,26 +294,26 @@ impl fmt::Display for HexCoord {
 #[serde(rename_all = "lowercase")]
 pub enum CardKind {
     Action,
-    Unit,
-    Building,
+    Item,
+    Hero,
 }
 
 impl CardKind {
-    pub const ALL: [CardKind; 3] = [CardKind::Action, CardKind::Unit, CardKind::Building];
+    pub const ALL: [CardKind; 3] = [CardKind::Action, CardKind::Item, CardKind::Hero];
 
     pub fn as_str(self) -> &'static str {
         match self {
             CardKind::Action => "action",
-            CardKind::Unit => "unit",
-            CardKind::Building => "building",
+            CardKind::Item => "item",
+            CardKind::Hero => "hero",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         match s.to_ascii_lowercase().as_str() {
             "action" | "actions" => Some(Self::Action),
-            "unit" | "units" => Some(Self::Unit),
-            "building" | "buildings" => Some(Self::Building),
+            "item" | "items" => Some(Self::Item),
+            "hero" | "heroes" => Some(Self::Hero),
             _ => None,
         }
     }
@@ -325,148 +325,228 @@ pub struct CardInstance {
     pub config_id: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Where an item is worn. A hero has one of each, and three utility slots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum UnitClass {
-    Melee,
-    Ranged,
-    Supply,
+pub enum Slot {
+    Primary,
+    Secondary,
+    Armor,
+    Utility,
 }
 
-impl UnitClass {
-    /// Supply units count as ranged for targeting (spec 5.2).
-    pub fn is_ranged(self) -> bool {
-        matches!(self, UnitClass::Ranged | UnitClass::Supply)
+impl Slot {
+    pub const ALL: [Slot; 4] = [Slot::Primary, Slot::Secondary, Slot::Armor, Slot::Utility];
+
+    pub fn capacity(self) -> usize {
+        if self == Slot::Utility { 3 } else { 1 }
     }
-    pub fn label(self) -> &'static str {
+
+    pub fn name(self) -> &'static str {
         match self {
-            UnitClass::Melee => "melee",
-            UnitClass::Ranged => "ranged",
-            UnitClass::Supply => "supply",
+            Slot::Primary => "Primary",
+            Slot::Secondary => "Secondary",
+            Slot::Armor => "Armor",
+            Slot::Utility => "Utility",
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnitInstance {
-    pub config_id: String,
-    pub hp: i32,
+/// Combat effects (spec 6.5). They only last for one battle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effect {
+    Bleeding,
+    Infection,
+    Oily,
+    Marked,
+    Strength,
+    Defense,
+    Stunned,
+    Daze,
+    Curse,
+    Regeneration,
+}
+
+impl Effect {
+    pub const ALL: [Effect; 10] = [
+        Effect::Bleeding,
+        Effect::Infection,
+        Effect::Oily,
+        Effect::Marked,
+        Effect::Strength,
+        Effect::Defense,
+        Effect::Stunned,
+        Effect::Daze,
+        Effect::Curse,
+        Effect::Regeneration,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Effect::Bleeding => "bleeding",
+            Effect::Infection => "infection",
+            Effect::Oily => "oily",
+            Effect::Marked => "marked",
+            Effect::Strength => "strength",
+            Effect::Defense => "defense",
+            Effect::Stunned => "stunned",
+            Effect::Daze => "daze",
+            Effect::Curse => "curse",
+            Effect::Regeneration => "regeneration",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|e| e.key() == s)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Effect::Bleeding => "Bleeding",
+            Effect::Infection => "Infection",
+            Effect::Oily => "Oily",
+            Effect::Marked => "Marked",
+            Effect::Strength => "Strength",
+            Effect::Defense => "Defense",
+            Effect::Stunned => "Stunned",
+            Effect::Daze => "Daze",
+            Effect::Curse => "Shattered Mirror",
+            Effect::Regeneration => "Regeneration",
+        }
+    }
+
+    pub fn color(self) -> &'static str {
+        match self {
+            Effect::Bleeding => "#e0403a",
+            Effect::Infection => "#7fb53c",
+            Effect::Oily => "#8a7a5a",
+            Effect::Marked => "#f08a24",
+            Effect::Strength => "#d9532c",
+            Effect::Defense => "#5a9bd8",
+            Effect::Stunned => "#d8b33a",
+            Effect::Daze => "#a88ad0",
+            Effect::Curse => "#9a5cc0",
+            Effect::Regeneration => "#4fb877",
+        }
+    }
+
+    pub fn rules(self) -> &'static str {
+        match self {
+            Effect::Bleeding => "Lose 1 HP per point at the end of every combat round. Items cannot absorb it.",
+            Effect::Infection => "Like Bleeding, but it also grows by 1 every round until treated.",
+            Effect::Oily => "+1 blank field per point on this hero's attacks. Fire deals double damage and burns the oil off.",
+            Effect::Marked => "Attacks on this hero lose 2 blank fields. Fades by 1 per round.",
+            Effect::Strength => "+1 damage per point with every attack. Fades by 1 per round.",
+            Effect::Defense => "Lost instead of HP. Gone at the end of the round.",
+            Effect::Stunned => "+1 blank field per point on this hero's attacks. Fades by 1 per round.",
+            Effect::Daze => "-1 initiative per point. Fades by 1 per round.",
+            Effect::Curse => "Curse of the Shattered Mirror: +2 blank fields on this hero's attacks. Fades by 1 per round.",
+            Effect::Regeneration => "Heal 1 HP per point at the end of the round. Fades by 1 per round.",
+        }
+    }
+}
+
+/// Points of each effect on one hero, 1 to [`Effects::MAX`]; absent means none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Effects(pub BTreeMap<Effect, i32>);
+
+impl Effects {
+    pub const MAX: i32 = 5;
+
+    pub fn get(&self, e: Effect) -> i32 {
+        self.0.get(&e).copied().unwrap_or(0)
+    }
+
+    pub fn add(&mut self, e: Effect, points: i32) {
+        let v = (self.get(e) + points).clamp(0, Self::MAX);
+        if v == 0 {
+            self.0.remove(&e);
+        } else {
+            self.0.insert(e, v);
+        }
+    }
+
+    /// Remove every point, returning how many there were.
+    pub fn take(&mut self, e: Effect) -> i32 {
+        self.0.remove(&e).unwrap_or(0)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (Effect, i32)> + '_ {
+        self.0.iter().map(|(e, n)| (*e, *n))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Army {
+pub struct ItemInstance {
+    pub uid: u64,
+    pub config_id: String,
+    /// Durability left; a broken item (0) is useless until repaired.
+    pub uses: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hero {
     pub id: u64,
     pub owner: Side,
-    /// Number shown on the banner (e.g. P2-3).
+    /// Number shown on the banner.
     pub index: u32,
-    pub units: Vec<UnitInstance>,
-    pub supply_stock: i32,
-    /// Monotonic counter of when this army entered its current tile.
-    pub entry_order: u64,
-    /// Display title for neutral stacks ("Wolf Pack", "Coalition Vanguard").
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub title: String,
-}
-
-impl Army {
-    pub fn is_alive(&self) -> bool {
-        self.units.iter().any(|u| u.hp > 0)
-    }
-
-    pub fn label(&self) -> String {
-        format!("{}-{}", self.owner, self.index)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BuildingInstance {
+    /// Hero class or creature (`assets/hero_cards/cards/<id>`).
     pub config_id: String,
-    pub owner: usize,
-    pub built_order: u64,
-    pub active: bool,
+    pub hp: i32,
+    /// Monotonic counter of when this hero entered its current tile.
+    pub entry_order: u64,
+    /// Left a battle this round, so it gathers nothing.
+    #[serde(default)]
+    pub retreated: bool,
+    #[serde(default)]
+    pub items: Vec<ItemInstance>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TileState {
-    FaceDown,
-    Revealed,
-    Integrated(usize),
+impl Hero {
+    pub fn item(&self, uid: u64) -> Option<&ItemInstance> {
+        self.items.iter().find(|i| i.uid == uid)
+    }
+}
+
+/// A ruin waiting on a tile. Exploring it wakes its guards.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuinState {
+    pub config_id: String,
+    pub explored: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tile {
     pub coord: HexCoord,
     pub config_id: String,
-    pub state: TileState,
-    pub nodes: Vec<String>,
-    pub armies: Vec<Army>,
-    pub buildings: Vec<BuildingInstance>,
-    /// Faction whose start tile this is (renders the Palace model).
+    /// Player whose home this is (renders the Palace model).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub palace_of: Option<usize>,
+    pub nodes: Vec<String>,
+    /// Materials piled up here, waiting to be gathered.
+    #[serde(default)]
+    pub stock: Resources,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ruin: Option<RuinState>,
+    /// Items lying here; whoever gathers takes them.
+    #[serde(default)]
+    pub loot: Vec<ItemInstance>,
+    #[serde(default)]
+    pub heroes: Vec<Hero>,
 }
 
 impl Tile {
-    pub fn owner(&self) -> Option<usize> {
-        match self.state {
-            TileState::Integrated(p) => Some(p),
-            _ => None,
-        }
-    }
-
-    pub fn is_revealed(&self) -> bool {
-        self.state != TileState::FaceDown
-    }
-
     pub fn sides(&self) -> Vec<Side> {
-        let mut sides: Vec<Side> = self.armies.iter().filter(|a| a.is_alive()).map(|a| a.owner).collect();
+        let mut sides: Vec<Side> = self.heroes.iter().map(|h| h.owner).collect();
         sides.sort();
         sides.dedup();
         sides
     }
 
     pub fn has_hostile_to(&self, side: Side) -> bool {
-        self.armies.iter().any(|a| a.owner != side && a.is_alive())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Strategy {
-    Defense,
-    Attack { target: u64 },
-    Ambush { target: u64 },
-    Regroup,
-    Retreat { to: HexCoord },
-}
-
-impl Strategy {
-    pub fn name(self) -> &'static str {
-        match self {
-            Strategy::Defense => "Defense",
-            Strategy::Attack { .. } => "Attack",
-            Strategy::Ambush { .. } => "Ambush",
-            Strategy::Regroup => "Regroup",
-            Strategy::Retreat { .. } => "Retreat",
-        }
-    }
-
-    pub fn target(self) -> Option<u64> {
-        match self {
-            Strategy::Attack { target } | Strategy::Ambush { target } => Some(target),
-            _ => None,
-        }
-    }
-
-    /// Supply cost given the army's supply cost (spec 3.3): Ambush = 1.5x and
-    /// Defense = 0.5x, both rounded up.
-    pub fn supply_cost(self, army_cost: i32) -> i32 {
-        let c = army_cost.max(0);
-        match self {
-            Strategy::Attack { .. } => c,
-            Strategy::Defense => (c + 1) / 2,
-            Strategy::Ambush { .. } => (c * 3 + 1) / 2,
-            Strategy::Regroup | Strategy::Retreat { .. } => 0,
-        }
+        self.heroes.iter().any(|h| h.owner != side)
     }
 }
 
@@ -520,11 +600,13 @@ mod tests {
     }
 
     #[test]
-    fn ambush_supply_cost_rounds_up() {
-        assert_eq!(Strategy::Ambush { target: 0 }.supply_cost(3), 5);
-        assert_eq!(Strategy::Defense.supply_cost(3), 2);
-        assert_eq!(Strategy::Defense.supply_cost(4), 2);
-        assert_eq!(Strategy::Regroup.supply_cost(3), 0);
+    fn effects_are_capped() {
+        let mut e = Effects::default();
+        e.add(Effect::Bleeding, 4);
+        e.add(Effect::Bleeding, 4);
+        assert_eq!(e.get(Effect::Bleeding), Effects::MAX);
+        e.add(Effect::Bleeding, -9);
+        assert!(e.0.is_empty());
     }
 
     #[test]

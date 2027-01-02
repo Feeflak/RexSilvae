@@ -7,16 +7,14 @@ accent = "#5d8a4e"
 view = "deck"
 flavor = "Buried for later. Probably found by someone else."
 market = true
-copies = 3
+copies = 1
 faction = ""
 
 [Play]
 ap = 1
-food = 5
 
 [Effect]
 store_card = 1
 
 [Buy]
-food = 5
-metal = 2
+food = 3

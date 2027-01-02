@@ -5,8 +5,8 @@ use rand_chacha::ChaCha8Rng;
 
 use crate::assets::AssetPack;
 use crate::hex::{hexes_in_radius, symmetric_start_coords};
-use crate::state::Counters;
-use crate::types::{Army, HexCoord, Side, Tile, TileState, UnitInstance};
+use crate::state::{Counters, shuffle};
+use crate::types::{Hero, HexCoord, ItemInstance, RuinState, Side, Tile};
 
 /// Tile configs express `ring` for the default radius-3 board; other radii are
 /// normalized so "ring 1 = near the center" keeps its meaning.
@@ -18,178 +18,140 @@ pub fn normalized_ring(ring: i32, radius: i32) -> i32 {
     }
 }
 
-/// Generate the board. The center is revealed, faction start tiles are revealed,
-/// integrated and carry the starting army; every other tile is face-down with its
-/// nodes and neutral garrison already placed (hidden from clients until revealed).
-pub fn generate_map(
-    pack: &AssetPack,
-    radius: i32,
-    factions: &[String],
-    rng: &mut ChaCha8Rng,
-    ids: &mut Counters,
-) -> BTreeMap<String, Tile> {
+/// Generate the board, fully visible from the start. Players' first heroes wait
+/// on their home tiles and ruins are scattered over the rest of the map.
+pub fn generate_map(pack: &AssetPack, radius: i32, factions: &[String], classes: &[String], rng: &mut ChaCha8Rng, ids: &mut Counters) -> BTreeMap<String, Tile> {
     let mut tiles = BTreeMap::new();
     let center = HexCoord::CENTER;
-    let starts = symmetric_start_coords(radius, factions.len());
-
-    // Center.
-    let center_id = pack.center_tile().cloned().unwrap_or_default();
-    let mut center_tile = make_tile(pack, center, &center_id, TileState::Revealed, ids);
-    center_tile.palace_of = None;
+    let mut center_tile = make_tile(pack, center, &pack.center_tile().cloned().unwrap_or_default());
+    if let Some(cfg) = pack.tiles.get(&center_tile.config_id) {
+        center_tile.heroes = spawn_neutrals(pack, &cfg.guards, ids);
+    }
     tiles.insert(center.key(), center_tile);
 
-    // Faction start tiles.
-    for (p, faction_id) in factions.iter().enumerate() {
-        let coord = starts[p];
-        let faction = &pack.factions[faction_id];
-        let mut tile = Tile {
-            coord,
-            config_id: faction.required.start_tile.clone(),
-            state: TileState::Integrated(p),
-            nodes: expand_nodes(pack, &faction.required.start_tile),
-            armies: vec![],
-            buildings: vec![],
-            palace_of: Some(p),
-        };
-        let units = expand_unit_map(pack, &faction.starting_army.units);
-        let mut army = Army {
-            id: ids.army(),
-            owner: Side::Player(p),
-            index: 1,
-            units,
-            supply_stock: 0,
-            entry_order: ids.entry(),
-            title: String::new(),
-        };
-        army.supply_stock = match faction.starting_army.supply {
-            0 => starting_supply(&army, pack),
-            set => set,
-        };
-        tile.armies.push(army);
-        tiles.insert(coord.key(), tile);
+    let starts = symmetric_start_coords(radius, factions.len());
+    for (p, faction) in factions.iter().enumerate() {
+        let mut tile = make_tile(pack, starts[p], &pack.factions[faction].required.start_tile);
+        tile.palace_of = Some(p);
+        tile.heroes.push(starting_hero(pack, &classes[p], p, 1, ids));
+        tiles.insert(starts[p].key(), tile);
     }
 
-    // Everything else.
     for coord in hexes_in_radius(radius) {
         if tiles.contains_key(&coord.key()) {
             continue;
         }
-        let ring = normalized_ring(coord.ring(), radius);
-        let config_id = pick_tile(pack, ring, rng);
-        let tile = make_tile(pack, coord, &config_id, TileState::FaceDown, ids);
+        let config_id = pick_tile(pack, normalized_ring(coord.ring(), radius), rng);
+        let mut tile = make_tile(pack, coord, &config_id);
+        if let Some(cfg) = pack.tiles.get(&config_id) {
+            tile.heroes = spawn_neutrals(pack, &cfg.guards, ids);
+        }
         tiles.insert(coord.key(), tile);
     }
+    place_ruins(pack, radius, &mut tiles, rng);
     tiles
 }
 
-fn make_tile(pack: &AssetPack, coord: HexCoord, config_id: &str, state: TileState, ids: &mut Counters) -> Tile {
-    let mut tile = Tile {
+/// Level 2 ruins lie in the inner half of the map, level 1 ruins outside it.
+fn place_ruins(pack: &AssetPack, radius: i32, tiles: &mut BTreeMap<String, Tile>, rng: &mut ChaCha8Rng) {
+    // The counts are for a radius-3 map; bigger maps get proportionally more.
+    let scale = |n: usize| (n * tiles_in(radius)).div_ceil(tiles_in(3));
+    for (level, count) in [(2, scale(pack.rules.ruins.level_2)), (1, scale(pack.rules.ruins.level_1))] {
+        let pool: Vec<(&String, i32)> = pack.ruins.iter().filter(|(_, r)| r.required.level == level).map(|(id, r)| (id, r.required.weight)).collect();
+        let mut free: Vec<String> = tiles
+            .iter()
+            .filter(|(_, t)| t.palace_of.is_none() && t.ruin.is_none() && t.coord != HexCoord::CENTER)
+            .filter(|(_, t)| (normalized_ring(t.coord.ring(), radius) <= if level == 2 { 1 } else { 3 }) && (level == 2 || t.coord.ring() > 1))
+            .map(|(k, _)| k.clone())
+            .collect();
+        shuffle(&mut free, rng);
+        for key in free.into_iter().take(count) {
+            let Some(id) = pick_weighted(&pool, rng) else { break };
+            tiles.get_mut(&key).unwrap().ruin = Some(RuinState { config_id: id, explored: false });
+        }
+    }
+}
+
+fn tiles_in(radius: i32) -> usize {
+    (3 * radius * (radius + 1) + 1) as usize
+}
+
+fn make_tile(pack: &AssetPack, coord: HexCoord, config_id: &str) -> Tile {
+    let nodes = pack.tiles.get(config_id).map(|t| expand(&t.nodes)).unwrap_or_default();
+    Tile {
         coord,
         config_id: config_id.to_string(),
-        state,
-        nodes: expand_nodes(pack, config_id),
-        armies: vec![],
-        buildings: vec![],
         palace_of: None,
-    };
-    if let Some(cfg) = pack.tiles.get(config_id) {
-        for (stack, count) in &cfg.neutrals {
-            if let Some(army) = neutral_army(pack, stack, *count, ids) {
-                tile.armies.push(army);
-            }
+        stock: pack.production(&nodes).scaled(pack.rules.economy.starting_rounds),
+        nodes,
+        ruin: None,
+        loot: vec![],
+        heroes: vec![],
+    }
+}
+
+/// `{ a = 2, b = 1 }` as `[a, a, b]`.
+pub fn expand(counts: &BTreeMap<String, i32>) -> Vec<String> {
+    counts.iter().flat_map(|(id, n)| std::iter::repeat_n(id.clone(), (*n).max(0) as usize)).collect()
+}
+
+pub fn new_item(pack: &AssetPack, id: &str, ids: &mut Counters) -> ItemInstance {
+    ItemInstance { uid: ids.uid(), config_id: id.to_string(), uses: pack.item(id).map(|i| i.required.uses).unwrap_or(1) }
+}
+
+/// A hero without items.
+pub fn new_hero(pack: &AssetPack, id: &str, owner: Side, index: u32, ids: &mut Counters) -> Hero {
+    Hero {
+        id: ids.hero(),
+        owner,
+        index,
+        config_id: id.to_string(),
+        hp: pack.hero(id).map(|h| h.stats.hp).unwrap_or(1),
+        entry_order: ids.entry(),
+        retreated: false,
+        items: vec![],
+    }
+}
+
+/// A player's first hero, carrying the basic items of its class.
+pub fn starting_hero(pack: &AssetPack, class: &str, player: usize, index: u32, ids: &mut Counters) -> Hero {
+    let mut hero = new_hero(pack, class, Side::Player(player), index, ids);
+    for item in pack.hero(class).map(|h| h.starting_items.as_slice()).unwrap_or_default() {
+        hero.items.push(new_item(pack, item, ids));
+    }
+    hero.hp = crate::combat::stats(&hero, pack).hp;
+    hero
+}
+
+/// Neutral creatures from a `{ pack or creature = count }` table.
+pub fn spawn_neutrals(pack: &AssetPack, groups: &BTreeMap<String, i32>, ids: &mut Counters) -> Vec<Hero> {
+    let mut out = Vec::new();
+    for id in expand(groups) {
+        let members = match pack.packs.get(&id) {
+            Some(p) => expand(&p.heroes),
+            None => vec![id],
+        };
+        for m in members {
+            let index = ids.neutral_index();
+            out.push(new_hero(pack, &m, Side::Neutral, index, ids));
         }
     }
-    tile
+    out
 }
 
-fn expand_nodes(pack: &AssetPack, tile_id: &str) -> Vec<String> {
-    pack.tiles
-        .get(tile_id)
-        .map(|t| {
-            t.nodes
-                .iter()
-                .flat_map(|(id, n)| std::iter::repeat_n(id.clone(), (*n).max(0) as usize))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Build a neutral army from either a neutral stack id or a single unit id,
-/// repeated `count` times. It follows the same supply rules as players' armies.
-pub fn neutral_army(pack: &AssetPack, id: &str, count: i32, ids: &mut Counters) -> Option<Army> {
-    let units = expand_units(pack, id, count);
-    if units.is_empty() {
+pub fn pick_weighted(pool: &[(&String, i32)], rng: &mut ChaCha8Rng) -> Option<String> {
+    let total: i32 = pool.iter().map(|(_, w)| (*w).max(1)).sum();
+    if total <= 0 {
         return None;
     }
-    let title = pack
-        .neutral_armies
-        .get(id)
-        .map(|n| n.required.title.clone())
-        .filter(|t| !t.is_empty())
-        .or_else(|| pack.unit(id).map(|u| u.required.title.clone()))
-        .unwrap_or_else(|| id.to_string());
-    let mut army = Army {
-        id: ids.army(),
-        owner: Side::Neutral,
-        index: ids.neutral_index(),
-        units,
-        supply_stock: 0,
-        entry_order: ids.entry(),
-        title,
-    };
-    army.supply_stock = starting_supply(&army, pack);
-    Some(army)
-}
-
-/// Supply values of the living units.
-fn supply_values<'a>(army: &'a Army, pack: &'a AssetPack) -> impl Iterator<Item = i32> + 'a {
-    army.units.iter().filter(|u| u.hp > 0).filter_map(|u| pack.unit(&u.config_id)).map(|c| c.stats.supply)
-}
-
-/// Supply the army gains every round: its units' positive values.
-pub fn army_supply_income(army: &Army, pack: &AssetPack) -> i32 {
-    supply_values(army, pack).filter(|s| *s > 0).sum()
-}
-
-/// Supply consumed by one Attack/Defense: its units' negative values.
-pub fn army_supply_cost(army: &Army, pack: &AssetPack) -> i32 {
-    -supply_values(army, pack).filter(|s| *s < 0).sum::<i32>()
-}
-
-/// Stock of a newly formed army: enough for two attacks.
-pub fn starting_supply(army: &Army, pack: &AssetPack) -> i32 {
-    (army_supply_cost(army, pack) * 2).min(pack.rules.supply.max_stock)
-}
-
-/// Add to an army's stock, up to the maximum. Never takes supply away.
-pub fn add_supply(army: &mut Army, amount: i32, pack: &AssetPack) {
-    let cap = pack.rules.supply.max_stock.max(army.supply_stock);
-    army.supply_stock = (army.supply_stock + amount).min(cap);
-}
-
-/// Expand either a neutral stack id or a single unit id, `stacks` times.
-pub fn expand_units(pack: &AssetPack, id: &str, stacks: i32) -> Vec<UnitInstance> {
-    let mut out = Vec::new();
-    for _ in 0..stacks.max(0) {
-        if let Some(stack) = pack.neutral_armies.get(id) {
-            out.extend(expand_unit_map(pack, &stack.units));
-        } else if let Some(unit) = pack.unit(id) {
-            out.push(UnitInstance { config_id: id.to_string(), hp: unit.stats.hp });
+    let mut roll = rng.gen_range(0..total);
+    for (id, w) in pool {
+        if roll < (*w).max(1) {
+            return Some((*id).clone());
         }
+        roll -= (*w).max(1);
     }
-    out
-}
-
-pub fn expand_unit_map(pack: &AssetPack, units: &BTreeMap<String, i32>) -> Vec<UnitInstance> {
-    let mut out = Vec::new();
-    for (unit_id, count) in units {
-        if let Some(cfg) = pack.unit(unit_id) {
-            for _ in 0..(*count).max(0) {
-                out.push(UnitInstance { config_id: unit_id.clone(), hp: cfg.stats.hp });
-            }
-        }
-    }
-    out
+    None
 }
 
 fn pick_tile(pack: &AssetPack, ring: i32, rng: &mut ChaCha8Rng) -> String {
@@ -208,18 +170,7 @@ fn pick_tile(pack: &AssetPack, ring: i32, rng: &mut ChaCha8Rng) -> String {
     } else {
         eligible
     };
-    let total: i32 = pool.iter().map(|(_, w)| *w).sum();
-    if total <= 0 {
-        return pack.tiles.keys().next().cloned().unwrap_or_default();
-    }
-    let mut roll = rng.gen_range(0..total);
-    for (id, w) in &pool {
-        if roll < *w {
-            return (*id).clone();
-        }
-        roll -= w;
-    }
-    pool[0].0.clone()
+    pick_weighted(&pool, rng).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -233,20 +184,25 @@ mod tests {
         let factions: Vec<String> = pack.factions.keys().take(2).cloned().collect();
         let mut rng = ChaCha8Rng::seed_from_u64(42);
         let mut ids = Counters::default();
-        let tiles = generate_map(&pack, 3, &factions, &mut rng, &mut ids);
+        let classes = vec!["berserk".to_string(), "rogue".to_string()];
+        let tiles = generate_map(&pack, 3, &factions, &classes, &mut rng, &mut ids);
         assert_eq!(tiles.len(), 37);
-        assert_eq!(tiles[&HexCoord::CENTER.key()].state, TileState::Revealed);
-        let owned: Vec<_> = tiles.values().filter(|t| t.owner().is_some()).collect();
-        assert_eq!(owned.len(), 2);
-        for t in owned {
+        let homes: Vec<_> = tiles.values().filter(|t| t.palace_of.is_some()).collect();
+        assert_eq!(homes.len(), 2);
+        for t in homes {
             assert_eq!(t.coord.ring(), 3);
-            assert_eq!(t.armies.len(), 1);
+            assert_eq!(t.heroes.len(), 1);
+            assert!(t.heroes[0].items.len() >= 4, "the first hero is equipped");
         }
-        // Inner tiles are richer: compare average node count ring 1 vs ring 3.
-        let avg = |r: i32| {
-            let ts: Vec<_> = tiles.values().filter(|t| t.coord.ring() == r && t.palace_of.is_none()).collect();
-            ts.iter().map(|t| t.nodes.len()).sum::<usize>() as f32 / ts.len() as f32
-        };
-        assert!(avg(1) >= avg(3), "inner ring should be at least as rich");
+        for level in [1, 2] {
+            let n = tiles.values().filter_map(|t| t.ruin.as_ref()).filter(|r| pack.ruins[&r.config_id].required.level == level).count();
+            assert_eq!(n, if level == 1 { pack.rules.ruins.level_1 } else { pack.rules.ruins.level_2 });
+        }
+        // Most tiles yield only a little food or wood.
+        let plain = tiles.values().filter(|t| {
+            let p = pack.production(&t.nodes);
+            p.metal == 0 && p.salt == 0 && p.total() <= 3
+        });
+        assert!(plain.count() > 18);
     }
 }

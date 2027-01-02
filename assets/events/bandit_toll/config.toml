@@ -1,22 +1,23 @@
 [Required]
 title = "Bandit Toll"
 description = "A rope across the path and a crow in a feathered hat. 'Toll's due.'"
-ring = [2, 3]
+levels = [1]
 weight = 2
 
 [[Option]]
 label = "Pay the toll"
-cost = { food = 2 }
-clear_neutrals = true
-description = "The garrison here lets you pass — they leave."
+cost = { food = 4, salt = 1 }
+clear_guards = true
+description = "The guards take the bribe and leave."
 
 [[Option]]
 label = "Refuse"
-spawn_neutrals = { crow_bandits = 1 }
-description = "More crows arrive."
+reward = { food = 3 }
+spawn_guards = { crow_bandit = 1 }
+description = "Another crow arrives, and drops its lunch."
 
 [[Option]]
 label = "Bribe them to fight for you"
 cost = { salt = 6 }
-recruit = { crow_bandit = 2 }
-clear_neutrals = true
+recruit = { crow_bandit = 1 }
+clear_guards = true

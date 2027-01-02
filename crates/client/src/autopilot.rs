@@ -4,14 +4,16 @@
 //!   REX_AUTOPLAN="2:nav:map;3:shot:map;4:hand:0;5:confirm;6:exit"
 //!   REX_SHOTS=/tmp/shots   (screenshot directory)
 //!
-//! Actions: nav:<overview|map|deck|army|market|codex>, shot:<name>, hand:<i>,
-//! confirm, cancel, pass, settings, tile:<q>,<r>, flagtile (first flashing tile),
-//! order:<attack|ambush|defend|regroup|retreat>, spin, auto (assign hits), hits (confirm
-//! them), board:<n> (target the n-th enemy), exit.
+//! Actions: nav:<overview|map|deck|heroes|market|codex>, shot:<name>, hand:<i>,
+//! card:<id>, market:<i>, confirm, cancel, pass, settings, tile:<q>,<r>, flagtile
+//! and flaghero (first flashing one), item:<i> (of the stash, then of my heroes),
+//! hero:<n> (my n-th hero), order:<action name|wait|retreat|done>, board:<n>
+//! (target the n-th enemy), ally:<n>, spin, absorb, hide, faction:<id>, class:<id>,
+//! start, exit.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-use rexsilvae_shared::types::HexCoord;
+use rexsilvae_shared::types::{HexCoord, Side};
 
 use crate::board::Highlights;
 use crate::{Client, UiAction, View};
@@ -61,7 +63,7 @@ fn run_plan(
                 let v = match arg {
                     "map" => View::Map,
                     "deck" => View::Deck,
-                    "army" => View::Army,
+                    "heroes" => View::Heroes,
                     "market" => View::Market,
                     "codex" => View::Codex,
                     _ => View::Overview,
@@ -87,9 +89,21 @@ fn run_plan(
                 }
             }
             "market" => {
-                if let Some((k, i)) = arg.split_once(',') {
-                    if let (Some(kind), Ok(i)) = (rexsilvae_shared::types::CardKind::parse(k), i.parse()) {
-                        out.write(UiAction::Market(kind, i));
+                out.write(UiAction::Market(arg.parse().unwrap_or(0)));
+            }
+            "item" => {
+                if let Some(v) = &client.view {
+                    let me = Side::Player(v.for_player);
+                    let worn = v.tiles.values().flat_map(|t| &t.heroes).filter(|h| h.owner == me).flat_map(|h| &h.items);
+                    if let Some(i) = v.me.stash.iter().chain(worn).nth(arg.parse().unwrap_or(0)) {
+                        out.write(UiAction::Item(i.uid));
+                    }
+                }
+            }
+            "hero" => {
+                if let Some(v) = &client.view {
+                    if let Some((id, _)) = rexsilvae_shared::targeting::own_heroes(&v.tiles, v.for_player).get(arg.parse().unwrap_or(0)) {
+                        out.write(UiAction::Hero(*id));
                     }
                 }
             }
@@ -98,9 +112,9 @@ fn run_plan(
                     out.write(UiAction::Tile(*c));
                 }
             }
-            "flagarmy" => {
-                if let Some(a) = hl.armies.iter().min() {
-                    out.write(UiAction::Army(*a));
+            "flaghero" => {
+                if let Some(h) = hl.heroes.iter().min() {
+                    out.write(UiAction::Hero(*h));
                 }
             }
             "tile" => {
@@ -119,41 +133,48 @@ fn run_plan(
             "cancel" => {
                 out.write(UiAction::Cancel);
             }
-            // Order card for the first army of mine still waiting.
+            // An action, by name, for the first hero of mine still waiting.
             "order" => {
-                use crate::combat_ui::StratKind;
-                let army = client.view.as_ref().and_then(|v| v.combat.as_ref()).and_then(|c| c.awaiting_me.first().copied());
-                let kind = match arg {
-                    "attack" => StratKind::Attack,
-                    "ambush" => StratKind::Ambush,
-                    "regroup" => StratKind::Regroup,
-                    "retreat" => StratKind::Retreat,
-                    _ => StratKind::Defense,
+                use crate::combat_ui::Pick;
+                let Some((v, assets)) = client.view.as_ref().zip(client.assets.as_ref()) else { continue };
+                let Some(hero) = v.combat.as_ref().and_then(|c| c.awaiting_me.first().copied()) else { continue };
+                let pick = match arg {
+                    "wait" => Some(Pick::Wait),
+                    "retreat" => Some(Pick::Retreat),
+                    "done" => Some(Pick::Done),
+                    name => rexsilvae_shared::targeting::find_hero(&v.tiles, hero)
+                        .and_then(|(_, h)| rexsilvae_shared::combat::available_actions(h, assets).into_iter().find(|(_, a)| a.name == name))
+                        .map(|(source, _)| Pick::Action(source)),
                 };
-                if let Some(army) = army {
-                    out.write(UiAction::StrategyPick { army, kind });
+                match pick {
+                    Some(pick) => {
+                        out.write(UiAction::PickAction { hero, pick });
+                    }
+                    None => warn!("autopilot: no action {arg}"),
                 }
             }
-            // The n-th enemy army of the one picking a target.
-            "board" => {
+            // The n-th enemy or friend of the hero choosing a target.
+            "board" | "ally" => {
                 if let (Some(c), Ok(n)) = (client.view.as_ref().and_then(|v| v.combat.as_ref()), arg.parse::<usize>()) {
-                    let side = c.awaiting_me.first().and_then(|a| c.orders.iter().find(|o| o.army == *a)).map(|o| o.side);
-                    if let Some(o) = c.orders.iter().filter(|o| Some(o.side) != side).nth(n) {
-                        out.write(UiAction::Army(o.army));
+                    let side = c.awaiting_me.first().and_then(|h| c.fighters.iter().find(|f| f.hero == *h)).map(|f| f.side);
+                    if let Some(f) = c.fighters.iter().filter(|f| (Some(f.side) == side) == (verb == "ally")).nth(n) {
+                        out.write(UiAction::Hero(f.hero));
                     }
+                }
+            }
+            "absorb" => {
+                let view = client.view.as_ref();
+                let hero = view.and_then(|v| v.combat.as_ref()).and_then(|c| c.absorb.as_ref().filter(|_| c.i_absorb)).map(|a| a.hero);
+                let item = view.zip(hero).and_then(|(v, h)| rexsilvae_shared::targeting::find_hero(&v.tiles, h)).and_then(|(_, h)| h.items.iter().filter(|i| i.uses > 0).max_by_key(|i| i.uses));
+                if let Some(i) = item {
+                    out.write(UiAction::Item(i.uid));
                 }
             }
             "spin" => {
                 out.write(UiAction::SpinWheel);
             }
-            "auto" => {
-                out.write(UiAction::HitAuto);
-            }
             "hide" => {
                 out.write(UiAction::HideReport);
-            }
-            "hits" => {
-                out.write(UiAction::HitConfirm);
             }
             "settings" => {
                 out.write(UiAction::ToggleSettings);
@@ -163,6 +184,9 @@ fn run_plan(
             }
             "faction" => {
                 out.write(UiAction::ChooseFaction(arg.to_string()));
+            }
+            "class" => {
+                out.write(UiAction::ChooseClass(arg.to_string()));
             }
             "start" => {
                 out.write(UiAction::StartGame);

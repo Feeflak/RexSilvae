@@ -1,5 +1,0 @@
-[Required]
-name = "Silver Wheel"
-color = "#6f87a0"
-faces = [0, 0, 1, 1, 2, 2]
-description = "Solid: usually hits, sometimes twice."

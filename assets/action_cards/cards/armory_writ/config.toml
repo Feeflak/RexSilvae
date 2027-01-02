@@ -1,0 +1,20 @@
+[Required]
+title = "Armory Writ"
+description = "Buy an item from the market for 2 <wood> and 1 <metal> less."
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#2e86c1"
+view = "market"
+flavor = "Signed in triplicate. Armed in minutes."
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+buy_from_market = { kind = "item", discount = { wood = 2, metal = 1 } }
+
+[Buy]
+wood = 2

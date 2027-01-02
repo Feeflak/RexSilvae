@@ -1,0 +1,18 @@
+[Required]
+title = "Bottle of Paint"
+slot = "secondary"
+uses = 2
+classes = ["pyromaniac"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#3f6f8f"
+flavor = "Aim for the red one."
+copies = 1
+
+[[Action]]
+name = "Splash"
+target = "enemy"
+apply = { marked = 2 }
+
+[Buy]
+food = 3

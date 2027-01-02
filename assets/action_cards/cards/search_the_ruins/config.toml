@@ -1,0 +1,20 @@
+[Required]
+title = "Search the Ruins"
+description = "<explore> the ruin under one of your heroes. Its guards wake, but so do its riches."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5d8a4e"
+view = "map"
+flavor = "Something rustles. Something always rustles."
+market = true
+copies = 2
+faction = ""
+
+[Play]
+ap = 1
+
+[Effect]
+explore = true
+
+[Buy]
+food = 2

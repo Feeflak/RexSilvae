@@ -214,6 +214,7 @@ fn lobby_actions(
         let mut settings: LobbySettings = lobby.settings.clone();
         match a {
             UiAction::ChooseFaction(f) => nets.send(ClientMessage::ChooseFaction(f.clone())),
+            UiAction::ChooseClass(c) => nets.send(ClientMessage::ChooseClass(c.clone())),
             UiAction::StartGame => nets.send(ClientMessage::StartGame),
             UiAction::Radius(d) => {
                 settings.map_radius += d;
@@ -258,6 +259,7 @@ fn build_lobby_screen(
     }
     let me = lobby.you;
     let is_host = me == lobby.host;
+    let my_class = lobby.players.get(me).and_then(|p| p.class.clone());
     let my_faction = lobby.players.get(me).and_then(|p| p.faction.clone());
     commands
         .spawn((
@@ -304,6 +306,9 @@ fn build_lobby_screen(
                             let you = if i == me { " (you)" } else { "" };
                             c.spawn(bold(&fonts, format!("{crown}{}{you}", p.name), 18.0, INK));
                             c.spawn(txt(&fonts, fac.map(|f| f.required.title.clone()).unwrap_or_else(|| "choosing…".into()), 15.0, color));
+                            if let Some(class) = &p.class {
+                                c.spawn(txt(&fonts, assets.hero_title(class).to_string(), 15.0, MUTED));
+                            }
                             c.spawn(txt(&fonts, if p.connected { "●" } else { "○" }, 14.0, if p.connected { Color::srgb(0.4, 0.9, 0.4) } else { MUTED }));
                         });
                     }
@@ -335,7 +340,7 @@ fn build_lobby_screen(
                         }
                         card.with_children(|c| {
                             if let Some(img) = art.get(&server, &root_dir, &format!("factions/{id}"), &f.required.ilustration) {
-                                c.spawn((ImageNode::new(img), Node { width: percent(100), height: px(150), border_radius: BorderRadius::all(px(10)), ..default() }));
+                                c.spawn((ImageNode::new(img), Node { width: percent(100), height: px(84), border_radius: BorderRadius::all(px(10)), ..default() }));
                             }
                             c.spawn(serif(&fonts, f.required.title.clone(), 22.0, accent));
                             c.spawn(txt(&fonts, f.required.description.clone(), 14.0, INK));
@@ -351,6 +356,35 @@ fn build_lobby_screen(
                         });
                     }
                 });
+            root.spawn(bold(&fonts, "Choose your first hero", 22.0, INK));
+            root.spawn(Node { column_gap: px(12), row_gap: px(12), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, ..default() }).with_children(|row| {
+                for (id, h) in assets.starter_classes() {
+                    let mine = my_class.as_ref() == Some(id);
+                    row.spawn((
+                        Node { width: px(246), flex_direction: FlexDirection::Column, padding: UiRect::all(px(10)), row_gap: px(4), border: UiRect::all(px(if mine { 4 } else { 2 })), border_radius: BorderRadius::all(px(14)), ..default() },
+                        BackgroundColor(if mine { PANEL_LIGHT } else { PANEL }),
+                        BorderColor::all(if mine { GOLD } else { hex_color(&h.required.accent) }),
+                        UiAction::ChooseClass(id.clone()),
+                        Hoverable,
+                    ))
+                    .with_children(|c| {
+                        c.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|t| {
+                            if let Some(img) = art.get(&server, &root_dir, &format!("hero_cards/cards/{id}"), &h.required.ilustration) {
+                                t.spawn((ImageNode::new(img), Node { width: px(74), height: px(52), border_radius: BorderRadius::all(px(6)), ..default() }));
+                            }
+                            t.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|t| {
+                                t.spawn(serif(&fonts, h.required.title.clone(), 20.0, if mine { GOLD } else { INK }));
+                                t.spawn(txt(&fonts, format!("♥{} · initiative {} · regen +{}", h.stats.hp, h.stats.initiative, h.stats.regen), 13.0, MUTED));
+                            });
+                        });
+                        for a in &h.actions {
+                            rich_text(c, &fonts, &icons, &crate::cards::action_text(a), 12.0, INK);
+                        }
+                        let items: Vec<&str> = h.starting_items.iter().map(|i| assets.item_title(i)).collect();
+                        c.spawn(txt(&fonts, format!("Carries: {}", items.join(", ")), 12.0, MUTED));
+                    });
+                }
+            });
             // Settings + start
             root.spawn((Node { flex_direction: FlexDirection::Row, column_gap: px(18), align_items: AlignItems::Center, ..panel_node() }, BackgroundColor(PANEL), BorderColor::all(LINE)))
                 .with_children(|s| {
@@ -370,6 +404,6 @@ fn build_lobby_screen(
                         s.spawn(txt(&fonts, "Waiting for the host to start…", 16.0, MUTED));
                     }
                 });
-            root.spawn(txt(&fonts, "No AI: neutral armies are commanded by a randomly chosen human player in every battle.", 13.0, MUTED));
+            root.spawn(txt(&fonts, "No AI: ruin guards and the Coalition are commanded by a randomly chosen human player in every battle.", 13.0, MUTED));
         });
 }

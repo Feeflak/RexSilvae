@@ -1,14 +1,13 @@
-//! Card, unit-chip, wheel-chip and army-plate widgets (bevy_ui).
+//! Faces of cards, combat orders and hero boards (bevy_ui), drawn into textures
+//! by `card3d`.
 
 use bevy::prelude::*;
-use rexsilvae_shared::assets::AssetPack;
-use rexsilvae_shared::map_gen::{army_supply_cost, army_supply_income};
+use rexsilvae_shared::assets::{ActionSpec, AssetPack};
+use rexsilvae_shared::combat::stats;
 use rexsilvae_shared::state::GameView;
-use rexsilvae_shared::types::{Army, CardKind, Resources, Side, UnitClass};
+use rexsilvae_shared::types::{CardKind, Effect, Effects, Hero, Resources, Side, Slot};
 
-use crate::combat_ui::StratKind;
 use crate::theme::*;
-use crate::UiAction;
 
 pub struct Ctx<'a> {
     pub fonts: &'a Fonts,
@@ -17,22 +16,6 @@ pub struct Ctx<'a> {
     pub art: &'a mut ArtCache,
     pub server: &'a AssetServer,
     pub root: &'a AssetsRoot,
-}
-
-/// Visual options for one card.
-#[derive(Clone, Copy)]
-pub struct CardLook {
-    pub scale: f32,
-    pub flash: bool,
-    pub selected: bool,
-    pub dim: bool,
-    pub show_price: bool,
-}
-
-impl Default for CardLook {
-    fn default() -> Self {
-        Self { scale: 1.0, flash: false, selected: false, dim: false, show_price: false }
-    }
 }
 
 pub const CARD_W: f32 = 158.0;
@@ -46,74 +29,99 @@ struct Face<'a> {
     title: &'a str,
     tier: i32,
     accent: &'a str,
-    description: &'a str,
+    /// Small line under the illustration ("Primary · Rogue").
+    line: String,
+    texts: Vec<String>,
     flavor: &'a str,
-    art: Option<Handle<Image>>,
-    cost: Resources,
-    cost_label: &'a str,
-    price: Option<Resources>,
-    kind: CardKind,
-    unit: Option<&'a rexsilvae_shared::assets::UnitConfig>,
-    building: Option<&'a rexsilvae_shared::assets::BuildingConfig>,
+    art: (String, &'a str),
+    /// Cost to play an action card.
+    play: Option<Resources>,
+    price: Resources,
+    /// Strip along the bottom edge.
+    strip: Vec<(String, Color)>,
 }
 
-/// Spawn a card of any kind. Returns the card's root entity.
-pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKind, id: &str, look: CardLook, extra: impl Bundle) -> Entity {
-    let assets = ctx.assets;
-    let face = match kind {
+/// Rules text of an action, led by its name.
+pub fn action_text(a: &ActionSpec) -> String {
+    format!("{}: {}", a.name, a.describe())
+}
+
+fn face<'a>(assets: &'a AssetPack, kind: CardKind, id: &str, uses: Option<i32>) -> Option<Face<'a>> {
+    Some(match kind {
         CardKind::Action => {
-            let Some(c) = assets.card(id) else { return parent.spawn(extra).id() };
+            let c = assets.card(id)?;
             Face {
                 title: &c.required.title,
                 tier: c.required.tier,
                 accent: &c.required.accent,
-                description: &c.required.description,
+                line: String::new(),
+                texts: vec![c.required.description.clone()],
                 flavor: &c.required.flavor,
-                art: ctx.art.get(ctx.server, ctx.root, &format!("action_cards/cards/{id}"), &c.required.ilustration),
-                cost: c.parsed.cost.clone(),
-                cost_label: "Play",
-                price: Some(c.buy.abs()),
-                kind,
-                unit: None,
-                building: None,
+                art: (format!("action_cards/cards/{id}"), &c.required.ilustration),
+                play: Some(c.parsed.cost.clone()),
+                price: c.buy.abs(),
+                strip: vec![],
             }
         }
-        CardKind::Unit => {
-            let Some(u) = assets.unit(id) else { return parent.spawn(extra).id() };
+        CardKind::Item => {
+            let c = assets.item(id)?;
+            let classes: Vec<&str> = c.required.classes.iter().map(|k| assets.hero_title(k)).collect();
+            let who = if classes.is_empty() { String::new() } else { format!(" · {} only", classes.join(", ")) };
+            let mut texts = vec![c.describe_bonus()];
+            texts.extend(c.actions.iter().map(action_text));
+            texts.retain(|t| !t.is_empty());
+            if texts.is_empty() {
+                texts.push("Takes hits that would kill its wearer.".into());
+            }
+            let max = c.required.uses;
+            let left = uses.unwrap_or(max);
+            let strip = if left == 0 {
+                ("BROKEN".into(), Color::srgb(1.0, 0.45, 0.4))
+            } else {
+                (format!("Uses {left}/{max}"), if left < max { Color::srgb(1.0, 0.8, 0.45) } else { INK })
+            };
             Face {
-                title: &u.required.title,
-                tier: u.required.tier,
-                accent: &u.required.accent,
-                description: "",
-                flavor: &u.required.flavor,
-                art: ctx.art.get(ctx.server, ctx.root, &format!("unit_cards/cards/{id}"), &u.required.ilustration),
-                cost: u.recruit.abs(),
-                cost_label: "Recruit",
-                price: None,
-                kind,
-                unit: Some(u),
-                building: None,
+                title: &c.required.title,
+                tier: c.required.tier,
+                accent: &c.required.accent,
+                line: format!("{}{who}", c.required.slot.name()),
+                texts,
+                flavor: &c.required.flavor,
+                art: (format!("item_cards/cards/{id}"), &c.required.ilustration),
+                play: None,
+                price: c.buy.abs(),
+                strip: vec![strip],
             }
         }
-        CardKind::Building => {
-            let Some(b) = assets.building(id) else { return parent.spawn(extra).id() };
+        CardKind::Hero => {
+            let c = assets.hero(id)?;
+            let mut texts: Vec<String> = c.actions.iter().map(action_text).collect();
+            texts.push(c.describe_modifiers());
+            texts.retain(|t| !t.is_empty());
             Face {
-                title: &b.required.title,
-                tier: b.required.tier,
-                accent: &b.required.accent,
-                description: &b.required.description,
-                flavor: &b.required.flavor,
-                art: ctx.art.get(ctx.server, ctx.root, &format!("building_cards/cards/{id}"), &b.required.ilustration),
-                cost: b.cost(),
-                cost_label: "Build",
-                price: None,
-                kind,
-                unit: None,
-                building: Some(b),
+                title: &c.required.title,
+                tier: c.required.tier,
+                accent: &c.required.accent,
+                line: String::new(),
+                texts,
+                flavor: &c.required.flavor,
+                art: (format!("hero_cards/cards/{id}"), &c.required.ilustration),
+                play: None,
+                price: c.buy.abs(),
+                strip: vec![
+                    (format!("♥{}", c.stats.hp), Color::srgb(1.0, 0.55, 0.5)),
+                    (format!("Init {}", c.stats.initiative), Color::srgb(0.75, 0.85, 1.0)),
+                    (format!("+{}/rd", c.stats.regen), Color::srgb(0.6, 0.95, 0.65)),
+                ],
             }
         }
-    };
-    let s = look.scale;
+    })
+}
+
+/// Draw a card of any kind at `s` times its layout size.
+pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKind, id: &str, s: f32, show_price: bool, uses: Option<i32>) {
+    let Some(face) = face(ctx.assets, kind, id, uses) else { return };
+    let art = ctx.art.get(ctx.server, ctx.root, &face.art.0, face.art.1);
     let accent = hex_color(face.accent);
     let border = match face.tier {
         0 | 1 => 2.0,
@@ -121,35 +129,41 @@ pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKi
         3 => 3.5,
         _ => 4.5,
     } * s;
-    let bg = if face.tier >= 4 { Color::srgb(0.98, 0.93, 0.76) } else if face.kind == CardKind::Unit { Color::srgb(0.94, 0.90, 0.86) } else { PAPER };
-    let mut e = parent.spawn((
-        Node {
-            width: px(CARD_W * s),
-            height: px(CARD_H * s),
-            flex_direction: FlexDirection::Column,
-            padding: UiRect::all(px(5.0 * s)),
-            row_gap: px(3.0 * s),
-            border: UiRect::all(px(border)),
-            border_radius: BorderRadius::all(px(10.0 * s)),
-            overflow: Overflow::clip(),
-            ..default()
-        },
-        BackgroundColor(if look.dim { darken(bg, 0.55) } else { bg }),
-        BorderColor::all(if look.selected { FLASH } else { accent }),
-        BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.45), px(0), px(4.0 * s), px(1), px(8.0 * s)),
-        extra,
-    ));
-    if look.flash || look.selected {
-        e.insert((flash_outline(), Flashing));
-    } else if face.tier >= 3 {
-        e.insert(Outline { width: px(2.0 * s), offset: px(1.0 * s), color: GOLD });
-    }
-    let fonts = ctx.fonts;
-    let icons = ctx.icons;
-    e.with_children(|c| {
-        // Title + tier.
-        c.spawn(Node { flex_direction: FlexDirection::Row, justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() })
-            .with_children(|h| {
+    let paper = match kind {
+        _ if face.tier >= 4 => Color::srgb(0.98, 0.93, 0.76),
+        CardKind::Action => PAPER,
+        CardKind::Item => Color::srgb(0.90, 0.92, 0.90),
+        CardKind::Hero => Color::srgb(0.94, 0.90, 0.86),
+    };
+    let words: usize = face.texts.iter().map(|t| t.len()).sum();
+    // Wordy cards get a smaller picture and smaller type.
+    let (art_h, text) = match words {
+        0..=70 => (0.34, 10.5),
+        71..=110 => (0.27, 10.0),
+        111..=160 => (0.19, 9.2),
+        161..=205 => (0.14, 8.6),
+        _ => (0.10, 8.0),
+    };
+    let (fonts, icons) = (ctx.fonts, ctx.icons);
+    let strip_h = if face.strip.is_empty() { 0.0 } else { 24.0 };
+    parent
+        .spawn((
+            Node {
+                width: px(CARD_W * s),
+                height: px(CARD_H * s),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect { left: px(5.0 * s), right: px(5.0 * s), top: px(5.0 * s), bottom: px((5.0 + strip_h) * s) },
+                row_gap: px(3.0 * s),
+                border: UiRect::all(px(border)),
+                border_radius: BorderRadius::all(px(10.0 * s)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(paper),
+            BorderColor::all(accent),
+        ))
+        .with_children(|c| {
+            c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|h| {
                 // The title gets whatever the stars leave and wraps inside it.
                 // A very long word cannot wrap, so it gets smaller type.
                 let long_word = face.title.split_whitespace().any(|w| w.len() >= 13);
@@ -157,125 +171,76 @@ pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKi
                 h.spawn((bold(fonts, face.title, size * s, PAPER_INK), Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), ..default() }));
                 h.spawn((txt(fonts, tier_stars(face.tier), 10.0 * s, darken(accent, 0.8)), Node { flex_shrink: 0.0, ..default() }));
             });
-        // Illustration window. It gives up height first, so wordy cards fit.
-        let art_node = Node { width: percent(100), height: px(CARD_H * 0.34 * s), min_height: px(CARD_H * 0.16 * s), flex_shrink: 1.0, border_radius: BorderRadius::all(px(6.0 * s)), border: UiRect::all(px(1.0)), ..default() };
-        match face.art {
-            Some(img) => {
-                c.spawn((ImageNode::new(img), art_node, BorderColor::all(darken(accent, 0.6))));
-            }
-            None => {
-                c.spawn((art_node, BackgroundColor(darken(accent, 0.7))));
-            }
-        }
-        // Cost under the illustration.
-        c.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(4.0 * s), align_items: AlignItems::Center, ..default() })
-            .with_children(|r| {
-                r.spawn(txt(fonts, face.cost_label, 9.5 * s, darken(PAPER_INK, 1.6)));
-                cost_row(r, fonts, icons, &face.cost, 11.0 * s, PAPER_INK);
-            });
-        if let Some(u) = face.unit {
-            unit_stats(c, fonts, icons, ctx.assets, u, s);
-        } else if let Some(b) = face.building {
-            rich_text(c, fonts, icons, face.description, 10.5 * s, PAPER_INK);
-            if !b.upkeep.is_empty() {
-                c.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(4.0 * s), ..default() }).with_children(|r| {
-                    r.spawn(txt(fonts, "Upkeep", 9.5 * s, darken(PAPER_INK, 1.6)));
-                    cost_row(r, fonts, icons, &b.upkeep, 10.0 * s, PAPER_INK);
+            let art_node = Node { width: percent(100), height: px(CARD_H * art_h * s), flex_shrink: 0.0, border_radius: BorderRadius::all(px(6.0 * s)), border: UiRect::all(px(1.0)), ..default() };
+            match art {
+                Some(img) => c.spawn((ImageNode::new(img), art_node, BorderColor::all(darken(accent, 0.6)))),
+                None => c.spawn((art_node, BackgroundColor(darken(accent, 0.7)))),
+            };
+            let cost = |c: &mut ChildSpawnerCommands, label: &str, res: &Resources| {
+                c.spawn(Node { column_gap: px(4.0 * s), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|r| {
+                    r.spawn(txt(fonts, label, 9.5 * s, darken(PAPER_INK, 1.6)));
+                    cost_row(r, fonts, icons, res, 11.0 * s, PAPER_INK);
                 });
+            };
+            if let Some(play) = &face.play {
+                cost(c, "Play", play);
             }
-        } else {
-            rich_text(c, fonts, icons, face.description, 10.5 * s, PAPER_INK);
-        }
-        if s >= 0.95 && !face.flavor.is_empty() {
+            if show_price {
+                cost(c, "Price", &face.price);
+            }
+            if !face.line.is_empty() {
+                c.spawn(txt(fonts, face.line.clone(), 8.8 * s, darken(accent, 0.75)));
+            }
+            for t in &face.texts {
+                rich_text(c, fonts, icons, t, text * s, PAPER_INK);
+            }
             c.spawn(Node { flex_grow: 1.0, ..default() });
-            c.spawn(txt(fonts, face.flavor, 8.5 * s, Color::srgb(0.42, 0.36, 0.3)));
-            if face.unit.is_some() {
-                // Room for the stats strip underneath.
-                c.spawn(Node { height: px(28.0 * s), flex_shrink: 0.0, ..default() });
+            if words < 75 && !show_price && !face.flavor.is_empty() {
+                c.spawn(txt(fonts, face.flavor, 8.5 * s, Color::srgb(0.42, 0.36, 0.3)));
             }
-        }
-        if look.show_price {
-            if let Some(price) = &face.price {
-                c.spawn(Node { flex_grow: 1.0, ..default() });
-                c.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(4.0 * s), ..default() }).with_children(|r| {
-                    r.spawn(txt(fonts, "Market", 9.0 * s, darken(PAPER_INK, 1.6)));
-                    cost_row(r, fonts, icons, price, 9.5 * s, PAPER_INK);
+            if !face.strip.is_empty() {
+                c.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(4.0 * s),
+                        right: px(4.0 * s),
+                        bottom: px(4.0 * s),
+                        height: px(strip_h * s),
+                        column_gap: px(8.0 * s),
+                        padding: UiRect::horizontal(px(5.0 * s)),
+                        border_radius: BorderRadius::all(px(6.0 * s)),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.1, 0.08, 0.06, 0.9)),
+                ))
+                .with_children(|r| {
+                    for (t, color) in &face.strip {
+                        r.spawn(bold(fonts, t.clone(), 13.0 * s, *color));
+                    }
                 });
             }
-        }
-    });
-    e.id()
-}
-
-fn unit_stats(c: &mut ChildSpawnerCommands, fonts: &Fonts, icons: &Icons, assets: &AssetPack, u: &rexsilvae_shared::assets::UnitConfig, s: f32) {
-    c.spawn(txt(fonts, format!("{} unit", u.required.class().label()), 9.5 * s, darken(PAPER_INK, 1.5)));
-    // Stats strip on the card's bottom edge: the only part that stays visible
-    // when units are stacked on an army board.
-    c.spawn((
-        Node { position_type: PositionType::Absolute, left: px(4.0 * s), right: px(4.0 * s), bottom: px(4.0 * s), flex_direction: FlexDirection::Row, column_gap: px(5.0 * s), padding: UiRect::all(px(3.0 * s)), border_radius: BorderRadius::all(px(6.0 * s)), align_items: AlignItems::Center, ..default() },
-        BackgroundColor(Color::srgba(0.1, 0.08, 0.06, 0.88)),
-    ))
-    .with_children(|r| {
-        r.spawn(bold(fonts, format!("♥{}", u.stats.hp), 14.0 * s, Color::srgb(1.0, 0.55, 0.5)));
-        r.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(1.0 * s), align_items: AlignItems::Center, ..default() }).with_children(|v| {
-            if let Some(icon) = icons.map.get("supply") {
-                v.spawn((ImageNode::new(icon.clone()), Node { width: px(14.0 * s), height: px(14.0 * s), ..default() }));
-            }
-            v.spawn(bold(fonts, format!("{:+}", u.stats.supply), 14.0 * s, Color::srgb(0.8, 0.65, 1.0)));
-        });
-        for (die, n) in &u.stats.dice {
-            die_chip(r, fonts, assets, die, *n, 18.0 * s);
-        }
-    });
-}
-
-/// A small chip in the wheel's colour with a count.
-pub fn die_chip(parent: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, die: &str, n: i32, size: f32) {
-    let color = assets.dice.get(die).map(|d| hex_color(&d.required.color)).unwrap_or(MUTED);
-    parent
-        .spawn((
-            Node {
-                min_width: px(size * 1.5),
-                height: px(size),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                border: UiRect::all(px(1.5)),
-                border_radius: BorderRadius::all(px(size / 2.0)),
-                padding: UiRect::horizontal(px(2)),
-                ..default()
-            },
-            BackgroundColor(color),
-            BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.6)),
-        ))
-        .with_children(|d| {
-            d.spawn(bold(fonts, format!("{n}×"), size * 0.62, Color::WHITE));
         });
 }
 
 /// The face of a battle order card.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct OrderFace {
-    pub kind: StratKind,
-    /// Supply the order costs (`None` if it costs none).
-    pub cost: Option<i32>,
-    /// Supply gained by regrouping.
-    pub gain: i32,
-    /// Colour and number of the targeted army.
-    pub target: Option<([u8; 3], u32)>,
+    pub title: String,
+    /// Where the action comes from ("Axe · 5 uses").
+    pub source: String,
+    pub text: String,
+    pub color: [u8; 3],
+    /// Colour and number of every chosen target.
+    pub targets: Vec<([u8; 3], u32)>,
     /// Warning printed at the bottom.
-    pub note: &'static str,
+    pub note: String,
 }
 
 pub fn spawn_order(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, face: &OrderFace, s: f32) {
-    let (title, color, rules) = match face.kind {
-        StratKind::Attack => ("Attack", "#8e2b22", "Strike one enemy army."),
-        StratKind::Ambush => ("Ambush", "#5b2a73", "Strike first. Cancels retaliation."),
-        StratKind::Defense => ("Defend", "#27508a", "Retaliate once when attacked."),
-        StratKind::Regroup => ("Regroup", "#3f6b31", "Gain supply. Your ranged units are exposed."),
-        StratKind::Retreat => ("Retreat", "#555555", "Leave the tile."),
-    };
-    let fonts = ctx.fonts;
-    let icon = ctx.icons.map.get("supply").cloned();
+    let (fonts, icons) = (ctx.fonts, ctx.icons);
+    let [r, g, b] = face.color;
     parent
         .spawn((
             Node {
@@ -283,225 +248,186 @@ pub fn spawn_order(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, face: &Orde
                 height: px(CARD_H * s),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                padding: UiRect::all(px(10.0 * s)),
-                row_gap: px(6.0 * s),
+                padding: UiRect::all(px(8.0 * s)),
+                row_gap: px(5.0 * s),
                 border: UiRect::all(px(5.0 * s)),
                 border_radius: BorderRadius::all(px(10.0 * s)),
                 ..default()
             },
-            BackgroundColor(hex_color(color)),
-            BorderColor::all(PAPER),
+            BackgroundColor(PAPER),
+            BorderColor::all(Color::srgb_u8(r, g, b)),
         ))
         .with_children(|c| {
-            c.spawn(serif(fonts, title, 30.0 * s, PAPER));
-            let supply = face.cost.map(|v| format!("-{v}")).or((face.gain > 0).then(|| format!("+{}", face.gain)));
-            if let Some(amount) = supply {
-                c.spawn(Node { align_items: AlignItems::Center, column_gap: px(4.0 * s), ..default() }).with_children(|r| {
-                    if let Some(icon) = icon {
-                        r.spawn((ImageNode::new(icon), Node { width: px(30.0 * s), height: px(30.0 * s), ..default() }));
-                    }
-                    r.spawn(bold(fonts, amount, 32.0 * s, PAPER));
-                });
+            let size = if face.title.len() > 14 { 16.0 } else { 20.0 };
+            c.spawn((bold(fonts, face.title.clone(), size * s, darken(Color::srgb_u8(r, g, b), 0.8)), TextLayout::justify(Justify::Center)));
+            if !face.source.is_empty() {
+                c.spawn((txt(fonts, face.source.clone(), 11.0 * s, darken(PAPER_INK, 1.6)), TextLayout::justify(Justify::Center)));
             }
-            if let Some(([r, g, b], index)) = face.target {
-                c.spawn(txt(fonts, "Target", 13.0 * s, PAPER));
-                c.spawn((
-                    Node { width: px(46.0 * s), height: px(46.0 * s), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(3.0 * s)), border_radius: BorderRadius::all(px(6.0 * s)), ..default() },
-                    BackgroundColor(Color::srgb_u8(r, g, b)),
-                    BorderColor::all(PAPER),
-                ))
-                .with_children(|t| {
-                    t.spawn(bold(fonts, index.to_string(), 30.0 * s, Color::WHITE));
-                });
-            }
+            c.spawn((Node { width: percent(80), height: px(2.0 * s), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgb_u8(r, g, b))));
+            rich_text(c, fonts, icons, &face.text, if face.text.len() > 110 { 11.5 } else { 13.5 } * s, PAPER_INK);
             c.spawn(Node { flex_grow: 1.0, ..default() });
-            let text = if face.note.is_empty() { rules } else { face.note };
-            c.spawn((txt(fonts, text, 14.0 * s, if face.note.is_empty() { PAPER } else { FLASH }), TextLayout::justify(Justify::Center)));
+            if !face.targets.is_empty() {
+                c.spawn(Node { column_gap: px(5.0 * s), ..default() }).with_children(|row| {
+                    for ([r, g, b], index) in &face.targets {
+                        row.spawn((
+                            Node { width: px(30.0 * s), height: px(30.0 * s), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(2.0 * s)), border_radius: BorderRadius::all(px(6.0 * s)), ..default() },
+                            BackgroundColor(Color::srgb_u8(*r, *g, *b)),
+                            BorderColor::all(PAPER_INK),
+                        ))
+                        .with_children(|t| {
+                            t.spawn(bold(fonts, index.to_string(), 17.0 * s, Color::WHITE));
+                        });
+                    }
+                });
+            }
+            if !face.note.is_empty() {
+                c.spawn((bold(fonts, face.note.clone(), 12.0 * s, Color::srgb(0.7, 0.15, 0.1)), TextLayout::justify(Justify::Center)));
+            }
         });
 }
 
-/// Army board size in layout pixels: a tenth of the SVG's.
+/// Hero board size in layout pixels: 100 to a world unit.
 pub const BOARD_W: f32 = 664.0;
 pub const BOARD_H: f32 = 308.0;
 
-/// What is written on an army board.
+/// Where things lie on a hero board, in world units from its centre. The hero
+/// card is on the left, its numbers beside it, and the item slots on the right.
+pub mod hero_board {
+    use bevy::math::Vec2;
+
+    pub const SIZE: Vec2 = Vec2::new(6.64, 3.08);
+    pub const HERO_AT: Vec2 = Vec2::new(-2.32, 0.0);
+    pub const HERO_SCALE: f32 = 1.72;
+    pub const ITEM_SCALE: f32 = 0.95;
+    /// Slots in reading order: primary, secondary, armor, then three utilities.
+    pub const SLOTS: [Vec2; 6] = [
+        Vec2::new(0.68, -0.735),
+        Vec2::new(1.68, -0.735),
+        Vec2::new(2.68, -0.735),
+        Vec2::new(0.68, 0.735),
+        Vec2::new(1.68, 0.735),
+        Vec2::new(2.68, 0.735),
+    ];
+}
+
+/// What is written on a hero board.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct BoardFace {
     /// Owner's colour, sRGB.
     pub color: [u8; 3],
     pub index: u32,
-    /// Supply in store.
-    pub stock: i32,
-    /// Supply the army's units provide and consume.
-    pub income: i32,
-    pub usage: i32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub initiative: i32,
+    pub regen: i32,
+    /// Creatures carry nothing, so their boards show no item slots.
+    pub slots: bool,
+    pub effects: Vec<(Effect, i32)>,
 }
 
 impl BoardFace {
-    pub fn new(view: &GameView, assets: &AssetPack, army: &Army) -> Self {
-        let [r, g, b, _] = side_color(view, army.owner, army).to_srgba().to_u8_array();
+    pub fn new(view: &GameView, assets: &AssetPack, hero: &Hero, effects: &Effects) -> Self {
+        let s = stats(hero, assets);
         Self {
-            color: [r, g, b],
-            index: army.index as u32,
-            stock: army.supply_stock,
-            income: army_supply_income(army, assets),
-            usage: army_supply_cost(army, assets),
+            color: side_rgb(view, hero.owner),
+            index: hero.index,
+            hp: hero.hp,
+            max_hp: s.hp,
+            initiative: s.initiative - effects.get(Effect::Daze),
+            regen: s.regen,
+            slots: hero.owner != Side::Neutral,
+            effects: effects.iter().collect(),
         }
     }
 }
 
-/// The face of an army board (`assets/ArmyBoard.svg` with this army's values).
 pub fn spawn_board(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, face: &BoardFace, s: f32) {
-    let full = || Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
-    let area = |x: f32, y: f32, w: f32, h: f32| Node {
-        position_type: PositionType::Absolute,
-        left: px(x * s),
-        top: px(y * s),
-        width: px(w * s),
-        height: px(h * s),
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        column_gap: px(3.0 * s),
-        ..default()
-    };
+    let fonts = ctx.fonts;
     let [r, g, b] = face.color;
-    // Darkened so the white line art stays readable on any country colour.
+    // Darkened so the white print stays readable on any colour.
     let tint = darken(Color::srgb_u8(r, g, b), 0.6);
     if let Some(shade) = ctx.art.get(ctx.server, ctx.root, "army_board", "shade.png") {
-        parent.spawn((ImageNode::new(shade).with_color(tint), full()));
+        parent.spawn((ImageNode::new(shade).with_color(tint), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }));
     }
-    if let Some(overlay) = ctx.art.get(ctx.server, ctx.root, "army_board", "overlay.png") {
-        parent.spawn((ImageNode::new(overlay), full()));
+    let faint = Color::srgba(1.0, 1.0, 1.0, 0.45);
+    for (i, at) in hero_board::SLOTS.iter().enumerate().filter(|_| face.slots) {
+        let slot = [Slot::Primary, Slot::Secondary, Slot::Armor, Slot::Utility][i.min(3)];
+        let (w, h) = (CARD_W / 158.0 * 100.0 * hero_board::ITEM_SCALE, CARD_H / 158.0 * 100.0 * hero_board::ITEM_SCALE);
+        parent
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px((BOARD_W / 2.0 + at.x * 100.0 - w / 2.0) * s),
+                    top: px((BOARD_H / 2.0 + at.y * 100.0 - h / 2.0) * s),
+                    width: px(w * s),
+                    height: px(h * s),
+                    border: UiRect::all(px(1.5 * s)),
+                    border_radius: BorderRadius::all(px(7.0 * s)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BorderColor::all(faint),
+            ))
+            .with_children(|p| {
+                p.spawn(txt(fonts, slot.name(), 14.0 * s, faint));
+            });
     }
-    let shadow = TextShadow { offset: Vec2::splat(2.0 * s), color: Color::srgba(0.0, 0.0, 0.0, 0.85) };
-    parent.spawn(area(12.0, 17.0, 158.0, 44.0)).with_children(|row| {
-        if let Some(icon) = ctx.icons.map.get("supply") {
-            row.spawn((ImageNode::new(icon.clone()), Node { width: px(28.0 * s), height: px(28.0 * s), ..default() }));
-        }
-        row.spawn((bold(ctx.fonts, face.stock.to_string(), 34.0 * s, Color::WHITE), shadow));
-        row.spawn(Node { width: px(3.0 * s), ..default() });
-        row.spawn((bold(ctx.fonts, format!("+{}", face.income), 27.0 * s, hex_color("#a4e87d")), shadow));
-        row.spawn((bold(ctx.fonts, format!("-{}", face.usage), 27.0 * s, hex_color("#ff3b30")), shadow));
-    });
-    parent.spawn(area(17.0, 64.0, 148.0, 228.0)).with_children(|a| {
-        let size = if face.index < 10 { 210.0 } else { 150.0 };
-        a.spawn(bold(ctx.fonts, face.index.to_string(), size * s, Color::WHITE));
-    });
-}
-
-/// Options for an army plate.
-#[derive(Default)]
-pub struct PlateOpts {
-    /// Unit indices that are valid hit targets (flash) — Some enables clicking units.
-    pub hit_targets: Option<Vec<usize>>,
-    /// Pending damage preview per unit index.
-    pub preview_damage: Vec<(usize, i32)>,
-    pub clickable_army: bool,
-    pub flash: bool,
-    pub selected: bool,
-    pub compact: bool,
-}
-
-pub fn side_color(view: &GameView, side: Side, army: &Army) -> Color {
-    match side {
-        Side::Player(p) => view.players.get(p).map(|pl| hex_color(&pl.color)).unwrap_or(MUTED),
-        Side::Neutral => if army.title.contains("Coalition") { hex_color("#c0392b") } else { hex_color("#95a5a6") },
-    }
-}
-
-pub fn army_title(view: &GameView, army: &Army) -> String {
-    match army.owner {
-        Side::Player(p) => format!("{} · Army {}", view.players.get(p).map(|x| x.name.as_str()).unwrap_or("?"), army.index),
-        Side::Neutral => format!("Neutral army {}", army.index),
-    }
-}
-
-/// Army plate: header + two rows (ranged, melee) of unit chips (spec 5.3).
-pub fn army_plate(parent: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, view: &GameView, army: &Army, opts: PlateOpts) -> Entity {
-    let color = side_color(view, army.owner, army);
-    let cost = army_supply_cost(army, assets);
-    let mut e = parent.spawn((
-        Node {
+    let shadow = TextShadow { offset: Vec2::splat(1.5 * s), color: Color::srgba(0.0, 0.0, 0.0, 0.85) };
+    parent
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            left: px(190.0 * s),
+            top: px(12.0 * s),
+            width: px(if face.slots { 158.0 } else { 420.0 } * s),
+            bottom: px(8.0 * s),
             flex_direction: FlexDirection::Column,
-            padding: UiRect::all(px(8)),
-            row_gap: px(5),
-            border: UiRect::all(px(if opts.selected { 3.0 } else { 2.0 })),
-            border_radius: BorderRadius::all(px(12)),
-            min_width: px(if opts.compact { 200.0 } else { 260.0 }),
+            row_gap: px(3.0 * s),
             ..default()
-        },
-        BackgroundColor(PANEL_LIGHT),
-        BorderColor::all(if opts.selected { FLASH } else { color }),
-    ));
-    if opts.clickable_army {
-        e.insert((UiAction::Army(army.id), Hoverable));
-    }
-    if opts.flash {
-        e.insert((flash_outline(), Flashing));
-    }
-    e.with_children(|p| {
-        p.spawn(Node { flex_direction: FlexDirection::Row, justify_content: JustifyContent::SpaceBetween, column_gap: px(10), align_items: AlignItems::Center, ..default() })
-            .with_children(|h| {
-                h.spawn((Node { width: px(12), height: px(18), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(color)));
-                h.spawn(bold(fonts, army_title(view, army), 14.0, INK));
-                h.spawn(Node { flex_grow: 1.0, ..default() });
-                h.spawn(txt(fonts, format!("supply {} (cost {cost})", army.supply_stock), 12.0, Color::srgb(0.8, 0.68, 1.0)));
+        })
+        .with_children(|c| {
+            c.spawn(Node { column_gap: px(8.0 * s), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                r.spawn((bold(fonts, face.index.to_string(), 36.0 * s, Color::WHITE), shadow));
+                let hurt = face.hp * 3 <= face.max_hp;
+                r.spawn((bold(fonts, format!("♥{}/{}", face.hp, face.max_hp), 24.0 * s, if hurt { Color::srgb(1.0, 0.45, 0.4) } else { Color::WHITE }), shadow));
             });
-        let (mut ranged, mut melee) = (vec![], vec![]);
-        for (i, u) in army.units.iter().enumerate() {
-            if assets.unit_class(&u.config_id) == UnitClass::Melee { melee.push((i, u)) } else { ranged.push((i, u)) }
-        }
-        for (label, row) in [("Ranged", ranged), ("Melee", melee)] {
-            if row.is_empty() {
-                continue;
-            }
-            p.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, ..default() })
-                .with_children(|r| {
-                    r.spawn((txt(fonts, label, 10.0, MUTED), Node { width: px(42), ..default() }));
-                    for (i, u) in row {
-                        let valid = opts.hit_targets.as_ref().is_some_and(|v| v.contains(&i));
-                        let preview = opts.preview_damage.iter().filter(|(k, _)| *k == i).map(|(_, d)| d).sum::<i32>();
-                        unit_chip(r, fonts, assets, u, i, valid, opts.hit_targets.is_some(), preview, opts.compact);
-                    }
-                });
-        }
-    });
-    e.id()
+            c.spawn((Node { width: percent(100), height: px(9.0 * s), flex_shrink: 0.0, border_radius: BorderRadius::all(px(4.0 * s)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)))).with_children(|bar| {
+                let full = 100.0 * face.hp.max(0) as f32 / face.max_hp.max(1) as f32;
+                bar.spawn((Node { width: percent(full), height: percent(100), border_radius: BorderRadius::all(px(4.0 * s)), ..default() }, BackgroundColor(Color::srgb(0.88, 0.28, 0.25))));
+            });
+            c.spawn((bold(fonts, format!("Initiative {}", face.initiative), 17.0 * s, Color::srgb(0.8, 0.9, 1.0)), shadow));
+            c.spawn((bold(fonts, format!("Regen +{}", face.regen), 17.0 * s, Color::srgb(0.7, 0.98, 0.72)), shadow));
+            c.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(4.0 * s), row_gap: px(4.0 * s), margin: UiRect::top(px(3.0 * s)), ..default() }).with_children(|w| {
+                // Few effects are shown big enough to read across the table.
+                let size = if face.effects.len() <= 4 { 17.0 } else { 12.0 };
+                for (e, n) in &face.effects {
+                    w.spawn((
+                        Node { padding: UiRect::axes(px(6.0 * s), px(2.0 * s)), border_radius: BorderRadius::all(px(6.0 * s)), ..default() },
+                        BackgroundColor(darken(hex_color(e.color()), 0.72)),
+                    ))
+                    .with_children(|t| {
+                        t.spawn(bold(fonts, format!("{} {n}", e.name()), size * s, Color::WHITE));
+                    });
+                }
+            });
+        });
 }
 
-#[allow(clippy::too_many_arguments)]
-fn unit_chip(r: &mut ChildSpawnerCommands, fonts: &Fonts, assets: &AssetPack, u: &rexsilvae_shared::types::UnitInstance, idx: usize, valid: bool, clickable: bool, preview: i32, compact: bool) {
-    let cfg = assets.unit(&u.config_id);
-    let max = cfg.map(|c| c.stats.hp).unwrap_or(u.hp).max(1);
-    let accent = cfg.map(|c| hex_color(&c.required.accent)).unwrap_or(MUTED);
-    let name: String = cfg.map(|c| c.required.title.split_whitespace().last().unwrap_or("").to_string()).unwrap_or_default();
-    let w = if compact { 58.0 } else { 70.0 };
-    let mut chip = r.spawn((
-        Node { width: px(w), flex_direction: FlexDirection::Column, padding: UiRect::all(px(3)), row_gap: px(2), border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(6)), ..default() },
-        BackgroundColor(darken(accent, 0.45)),
-        BorderColor::all(accent),
-    ));
-    if clickable && valid {
-        chip.insert((UiAction::HitUnit(idx), flash_outline(), Flashing, Hoverable));
+pub fn side_rgb(view: &GameView, side: Side) -> [u8; 3] {
+    let color = match side {
+        Side::Player(p) => view.players.get(p).map(|pl| hex_color(&pl.color)).unwrap_or(MUTED),
+        Side::Neutral => hex_color("#7f8c8d"),
+    };
+    let [r, g, b, _] = color.to_srgba().to_u8_array();
+    [r, g, b]
+}
+
+/// "Ada's Rogue" / "Grey Wolf 3".
+pub fn hero_title(view: &GameView, assets: &AssetPack, hero: &Hero) -> String {
+    let title = assets.hero_title(&hero.config_id);
+    match hero.owner {
+        Side::Player(p) if p == view.for_player => format!("your {title}"),
+        Side::Player(p) => format!("{}'s {title}", view.players.get(p).map(|x| x.name.as_str()).unwrap_or("?")),
+        Side::Neutral => format!("{title} {}", hero.index),
     }
-    chip.with_children(|c| {
-        c.spawn(bold(fonts, name, 9.5, INK));
-        // HP bar
-        let hp_after = (u.hp - preview).max(0);
-        c.spawn((Node { width: percent(100), height: px(6), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgb(0.2, 0.1, 0.1))))
-            .with_children(|b| {
-                b.spawn((Node { width: percent(100.0 * hp_after as f32 / max as f32), height: percent(100), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgb(0.85, 0.25, 0.25))));
-            });
-        let hp_txt = if preview > 0 { format!("♥{}→{}", u.hp, hp_after) } else { format!("♥{}/{}", u.hp, max) };
-        c.spawn(txt(fonts, hp_txt, 9.5, if preview > 0 { FLASH } else { INK }));
-        if !compact {
-            if let Some(cfg) = cfg {
-                c.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(2), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|d| {
-                    for (die, n) in &cfg.stats.dice {
-                        die_chip(d, fonts, assets, die, *n, 11.0);
-                    }
-                });
-            }
-        }
-    });
 }

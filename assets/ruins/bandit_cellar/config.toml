@@ -1,0 +1,16 @@
+[Required]
+title = "Bandit Cellar"
+description = "A trapdoor, a ladder and a great many crows."
+level = 1
+weight = 1
+item_tiers = [1]
+
+[Guards]
+crow_bandits = 1
+
+[Loot]
+salt = 4
+food = 3
+
+[Nodes]
+salt_lick = 1

@@ -1,0 +1,33 @@
+[Required]
+title = "Ancient Treant"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#145a32"
+flavor = "It was here before the forest had a name."
+market = false
+
+[Stats]
+hp = 20
+initiative = 0
+regen = 4
+
+[[Action]]
+name = "Crushing Branch"
+target = "enemy"
+hit = [5, 4]
+damage = 5
+ignore_parry = true
+
+[[Action]]
+name = "Entangle"
+target = "enemy"
+targets = 3
+hit = [5, 3]
+damage = 1
+apply = { stunned = 2 }
+
+[[Action]]
+name = "Bark Skin"
+target = "self"
+apply = { defense = 5 }
+retaliate = 2

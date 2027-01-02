@@ -6,7 +6,7 @@ ilustration = "./ilustration.png"
 accent = "#aeb6bf"
 flavor = "It was just lying there. In your house."
 market = true
-copies = 3
+copies = 1
 faction = "raccoons"
 
 [Play]
@@ -16,4 +16,4 @@ ap = 1
 steal = { food = 2, salt = 2 }
 
 [Buy]
-salt = 5
+salt = 3

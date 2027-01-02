@@ -1,0 +1,19 @@
+[Required]
+title = "Medkit"
+slot = "secondary"
+uses = 2
+classes = ["plague_doctor"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#3f6f8f"
+flavor = "Needles, thread, strong opinions."
+copies = 1
+
+[[Action]]
+name = "Patch Up"
+target = "ally"
+heal_full = true
+
+[Buy]
+food = 3
+salt = 1

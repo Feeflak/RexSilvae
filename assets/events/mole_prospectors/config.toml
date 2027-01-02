@@ -1,7 +1,7 @@
 [Required]
 title = "Mole Prospectors"
 description = "A team of moles surveying the ground with tiny brass instruments."
-ring = [2, 3]
+levels = [1]
 weight = 2
 
 [[Option]]
@@ -12,7 +12,7 @@ cards = ["lantern_expedition"]
 [[Option]]
 label = "Hire them"
 cost = { food = 3 }
-reward = { metal = 3 }
+reward = { metal = 2 }
 
 [[Option]]
 label = "Wave goodbye"

@@ -1,0 +1,17 @@
+[Required]
+title = "Warlord's Hall"
+description = "Someone moved in and put up flags."
+level = 2
+weight = 1
+item_tiers = [2, 2]
+
+[Guards]
+bandit_warband = 1
+
+[Loot]
+food = 6
+metal = 3
+salt = 4
+
+[Nodes]
+deep_lode = 1

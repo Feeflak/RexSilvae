@@ -1,0 +1,26 @@
+[Required]
+title = "Wild Boar"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#784212"
+flavor = "Steering is optional. Stopping is impossible."
+market = false
+
+[Stats]
+hp = 9
+initiative = 2
+regen = 2
+
+[[Action]]
+name = "Gore"
+target = "enemy"
+hit = [4, 5]
+damage = 4
+
+[[Action]]
+name = "Trample"
+target = "enemy"
+targets = 2
+hit = [3, 4]
+damage = 2
+apply = { stunned = 1 }

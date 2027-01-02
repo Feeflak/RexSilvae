@@ -1,0 +1,35 @@
+# Carried by a player's first hero of this class.
+starting_items = ["ritual_knife", "blood_chalice", "leather_armor", "bandage", "healing_herbs"]
+
+[Required]
+title = "Blood Occultist"
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#7b1e3a"
+flavor = "The price is always the same. The payer varies."
+starter = true
+market = true
+copies = 2
+
+[Stats]
+hp = 8
+initiative = 2
+regen = 2
+
+[[Action]]
+name = "Blood Price"
+target = "enemy"
+hit = [5, 3]
+apply = { bleeding = 3 }
+self_damage = 2
+
+[[Action]]
+name = "Hemorrhage"
+target = "enemy"
+hit = [6, 4]
+damage_per = { effect = "bleeding", times = 2 }
+leech = 50
+
+[Buy]
+food = 10
+wood = 4

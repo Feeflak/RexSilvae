@@ -1,0 +1,27 @@
+[Required]
+title = "Coalition Paladin"
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#d4ac0d"
+flavor = "A lion in gilded plate. The Coalition's fist."
+market = false
+
+[Stats]
+hp = 16
+initiative = 1
+regen = 3
+
+[Modifiers]
+resist = { bleeding = 2 }
+
+[[Action]]
+name = "Judgement"
+target = "enemy"
+hit = [6, 4]
+damage = 5
+
+[[Action]]
+name = "Bulwark"
+target = "ally"
+guard = true
+retaliate = 3

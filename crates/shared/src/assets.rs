@@ -1,5 +1,5 @@
-//! Runtime asset loading. Every gameplay object (factions, tiles, nodes, dice,
-//! cards, events, neutral stacks, global rules) is read from `/assets` so new
+//! Runtime asset loading. Every gameplay object (factions, tiles, nodes,
+//! cards, items, heroes, ruins, events, packs, global rules) is read from `/assets` so new
 //! content never requires code changes.
 
 use std::collections::BTreeMap;
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use toml::Value;
 
-use crate::types::{CardKind, Material, Resources, UnitClass};
+use crate::types::{CardKind, Effect, Material, Resources, Slot};
 
 #[derive(Debug, Error)]
 pub enum AssetError {
@@ -46,12 +46,14 @@ pub struct AssetPack {
     pub factions: BTreeMap<String, FactionConfig>,
     pub tiles: BTreeMap<String, TileConfig>,
     pub nodes: BTreeMap<String, NodeConfig>,
-    pub dice: BTreeMap<String, DiceConfig>,
     pub action_cards: BTreeMap<String, CardConfig>,
-    pub unit_cards: BTreeMap<String, UnitConfig>,
-    pub building_cards: BTreeMap<String, BuildingConfig>,
+    pub items: BTreeMap<String, ItemConfig>,
+    /// Hero classes and the creatures that guard ruins.
+    pub heroes: BTreeMap<String, HeroConfig>,
+    pub ruins: BTreeMap<String, RuinConfig>,
     pub events: BTreeMap<String, EventConfig>,
-    pub neutral_armies: BTreeMap<String, NeutralArmyConfig>,
+    /// Groups of neutral creatures.
+    pub packs: BTreeMap<String, PackConfig>,
     /// Client presentation settings (assets/ui/config.toml).
     #[serde(default)]
     pub ui: crate::ui_config::UiConfig,
@@ -64,17 +66,15 @@ impl AssetPack {
             factions: load_folder(&root.join("factions"))?,
             tiles: load_folder(&root.join("tiles/tiles"))?,
             nodes: load_folder(&root.join("tiles/nodes"))?,
-            dice: load_folder(&root.join("dice"))?,
             action_cards: load_folder(&root.join("action_cards/cards"))?,
-            unit_cards: load_folder(&root.join("unit_cards/cards"))?,
-            building_cards: load_folder(&root.join("building_cards/cards"))?,
+            items: load_folder(&root.join("item_cards/cards"))?,
+            heroes: load_folder(&root.join("hero_cards/cards"))?,
+            ruins: load_folder(&root.join("ruins"))?,
             events: load_folder(&root.join("events"))?,
-            neutral_armies: load_folder(&root.join("unit_cards/neutral_armies"))?,
+            packs: load_folder(&root.join("hero_cards/packs"))?,
             ui: load_file_or_default(&root.join("ui/config.toml"))?,
         };
-        for card in pack.action_cards.values_mut() {
-            card.parse();
-        }
+        pack.reparse();
         pack.validate()?;
         Ok(pack)
     }
@@ -88,146 +88,144 @@ impl AssetPack {
     }
 
     pub fn validate(&self) -> AssetsResult<()> {
-        if self.factions.is_empty() {
-            return Err(invalid("assets/factions", "at least one faction is required"));
-        }
-        if !self.tiles.values().any(|t| t.required.center) {
-            return Err(invalid("assets/tiles/tiles", "one tile must have `center = true`"));
-        }
+        let need = |ok: bool, path: &str, problem: String| if ok { Ok(()) } else { Err(invalid(path, problem)) };
+        need(!self.factions.is_empty(), "assets/factions", "at least one faction is required".into())?;
+        need(self.tiles.values().any(|t| t.required.center), "assets/tiles/tiles", "one tile must have `center = true`".into())?;
+        need(self.starter_classes().next().is_some(), "assets/hero_cards/cards", "one hero must have `starter = true`".into())?;
+        let spawns = |id: &String| self.heroes.contains_key(id) || self.packs.contains_key(id);
+
         for (id, f) in &self.factions {
             let path = format!("assets/factions/{id}/config.toml");
-            if !self.tiles.contains_key(&f.required.start_tile) {
-                return Err(invalid(path, format!("start_tile '{}' not found", f.required.start_tile)));
-            }
-            for card in f.starting_deck.cards.keys() {
-                if !self.action_cards.contains_key(card) {
-                    return Err(invalid(path, format!("starting card '{card}' not found")));
-                }
-            }
-            for unit in f.starting_army.units.keys() {
-                if !self.unit_cards.contains_key(unit) {
-                    return Err(invalid(path, format!("starting unit '{unit}' not found")));
-                }
-            }
-            if let Some(clog) = &f.hooks.clog_card {
-                if !self.action_cards.contains_key(clog) {
-                    return Err(invalid(path, format!("clog_card '{clog}' not found")));
-                }
+            need(self.tiles.contains_key(&f.required.start_tile), &path, format!("start_tile '{}' not found", f.required.start_tile))?;
+            for card in f.starting_deck.cards.keys().chain(f.hooks.clog_card.iter()) {
+                need(self.action_cards.contains_key(card), &path, format!("card '{card}' not found"))?;
             }
         }
         for (id, c) in &self.action_cards {
-            let discount = [&c.play, &c.effect]
-                .into_iter()
-                .filter_map(|t| t.get("buy_from_market")?.get("discount"));
-            for d in discount {
+            let path = format!("assets/action_cards/cards/{id}/config.toml");
+            for d in [&c.play, &c.effect].into_iter().filter_map(|t| t.get("buy_from_market")?.get("discount")) {
                 let ok = d.as_table().is_some_and(|t| {
                     t.iter().all(|(k, v)| Material::from_key(k).is_some() && v.as_integer().is_some_and(|n| n >= 0))
                 });
-                if !ok {
-                    return Err(invalid(
-                        format!("assets/action_cards/cards/{id}/config.toml"),
-                        "discount must list materials, e.g. { wood = 2 }".to_string(),
-                    ));
-                }
+                need(ok, &path, "discount must list materials, e.g. { wood = 2 }".into())?;
+            }
+            for key in c.effect.keys() {
+                need(EFFECT_KEYS.contains(&key.as_str()), &path, format!("unknown effect '{key}'"))?;
+            }
+            let e = &c.parsed.effect;
+            if let Some((hero, _)) = &e.recruit {
+                need(self.heroes.contains_key(hero), &path, format!("hero '{hero}' not found"))?;
+            }
+            if let Some(node) = &e.add_node {
+                need(self.nodes.contains_key(node), &path, format!("node '{node}' not found"))?;
             }
         }
         for (id, t) in &self.tiles {
             let path = format!("assets/tiles/tiles/{id}/config.toml");
             for node in t.nodes.keys() {
-                if !self.nodes.contains_key(node) {
-                    return Err(invalid(path, format!("node '{node}' not found")));
-                }
+                need(self.nodes.contains_key(node), &path, format!("node '{node}' not found"))?;
             }
-            for unit in t.neutrals.keys() {
-                if !self.unit_cards.contains_key(unit) && !self.neutral_armies.contains_key(unit) {
-                    return Err(invalid(path, format!("neutral unit/stack '{unit}' not found")));
-                }
+            for g in t.guards.keys() {
+                need(spawns(g), &path, format!("guard '{g}' not found"))?;
             }
         }
-        for (id, u) in &self.unit_cards {
-            for die in u.stats.dice.keys() {
-                if !self.dice.contains_key(die) {
-                    return Err(invalid(
-                        format!("assets/unit_cards/cards/{id}/config.toml"),
-                        format!("die '{die}' not found"),
-                    ));
-                }
+        let check_action = |path: &str, a: &ActionSpec| -> AssetsResult<()> {
+            need((1..=6).contains(&a.max_targets()), path, format!("{}: targets must be 1 to 6", a.name))?;
+            for h in a.hit.iter().chain(a.chance.iter().map(|c| &c.hit)) {
+                need(h[0] >= 1 && h[1] >= 0, path, format!("{}: hit is [hit fields, blank fields]", a.name))?;
+            }
+            Ok(())
+        };
+        for (id, h) in &self.heroes {
+            let path = format!("assets/hero_cards/cards/{id}/config.toml");
+            need(h.stats.hp > 0, &path, "hp must be positive".into())?;
+            for item in &h.starting_items {
+                let cfg = self.items.get(item);
+                need(cfg.is_some_and(|i| i.fits_class(id)), &path, format!("starting item '{item}' not found or not for this class"))?;
+            }
+            for slot in Slot::ALL {
+                let n = h.starting_items.iter().filter(|i| self.items[*i].required.slot == slot).count();
+                need(n <= slot.capacity(), &path, format!("too many starting items for the {} slot", slot.name()))?;
+            }
+            for a in &h.actions {
+                check_action(&path, a)?;
             }
         }
-        for (id, n) in &self.neutral_armies {
-            let all = n.units.keys().chain(n.scaling.per_round.keys()).chain(n.scaling.per_two_rounds.keys());
-            for unit in all {
-                if !self.unit_cards.contains_key(unit) {
-                    return Err(invalid(
-                        format!("assets/unit_cards/neutral_armies/{id}/config.toml"),
-                        format!("unit '{unit}' not found"),
-                    ));
-                }
+        for (id, i) in &self.items {
+            let path = format!("assets/item_cards/cards/{id}/config.toml");
+            need(i.required.uses > 0, &path, "uses must be positive".into())?;
+            for class in &i.required.classes {
+                need(self.heroes.contains_key(class), &path, format!("class '{class}' not found"))?;
+            }
+            for a in &i.actions {
+                check_action(&path, a)?;
             }
         }
-        for (id, c) in &self.action_cards {
-            let path = format!("assets/action_cards/cards/{id}/config.toml");
-            let e = &c.parsed.effect;
-            for u in e.recruit.iter().map(|(u, _)| u).chain(e.raise_army.iter()) {
-                if !self.unit_cards.contains_key(u) {
-                    return Err(invalid(path, format!("unit '{u}' not found")));
-                }
+        for (id, p) in &self.packs {
+            for h in p.heroes.keys().chain(p.scaling.per_round.keys()).chain(p.scaling.per_two_rounds.keys()) {
+                need(self.heroes.contains_key(h), &format!("assets/hero_cards/packs/{id}/config.toml"), format!("hero '{h}' not found"))?;
             }
-            if let Some(b) = &e.build {
-                if !self.building_cards.contains_key(b) {
-                    return Err(invalid(path, format!("building '{b}' not found")));
-                }
+        }
+        for (id, r) in &self.ruins {
+            let path = format!("assets/ruins/{id}/config.toml");
+            need(!r.guards.is_empty(), &path, "a ruin needs [Guards]".into())?;
+            for g in r.guards.keys() {
+                need(spawns(g), &path, format!("guard '{g}' not found"))?;
+            }
+            for node in r.nodes.keys() {
+                need(self.nodes.contains_key(node), &path, format!("node '{node}' not found"))?;
             }
         }
         for (id, ev) in &self.events {
             let path = format!("assets/events/{id}/config.toml");
-            if ev.options.len() < 2 {
-                return Err(invalid(path, "events need at least two options"));
-            }
+            need(ev.options.len() >= 2, &path, "events need at least two options".into())?;
             for o in &ev.options {
                 for c in &o.cards {
-                    if !self.action_cards.contains_key(c) {
-                        return Err(invalid(path.clone(), format!("card '{c}' not found")));
-                    }
+                    need(self.action_cards.contains_key(c), &path, format!("card '{c}' not found"))?;
                 }
-                for u in o.recruit.keys() {
-                    if !self.unit_cards.contains_key(u) {
-                        return Err(invalid(path.clone(), format!("unit '{u}' not found")));
-                    }
+                for i in &o.items {
+                    need(self.items.contains_key(i), &path, format!("item '{i}' not found"))?;
                 }
-                for u in o.spawn_neutrals.keys() {
-                    if !self.unit_cards.contains_key(u) && !self.neutral_armies.contains_key(u) {
-                        return Err(invalid(path.clone(), format!("neutral '{u}' not found")));
-                    }
+                for h in o.recruit.keys() {
+                    need(self.heroes.contains_key(h), &path, format!("hero '{h}' not found"))?;
+                }
+                for g in o.spawn_guards.keys() {
+                    need(spawns(g), &path, format!("guard '{g}' not found"))?;
                 }
             }
         }
-        if !self.neutral_armies.contains_key(&self.rules.coalition.army) {
-            return Err(invalid("assets/rules.toml", format!("coalition army '{}' not found", self.rules.coalition.army)));
-        }
-        Ok(())
+        let coalition = &self.rules.coalition.pack;
+        need(self.packs.contains_key(coalition), "assets/rules.toml", format!("coalition pack '{coalition}' not found"))
     }
 
-    pub fn unit(&self, id: &str) -> Option<&UnitConfig> {
-        self.unit_cards.get(id)
+    pub fn hero(&self, id: &str) -> Option<&HeroConfig> {
+        self.heroes.get(id)
     }
     pub fn card(&self, id: &str) -> Option<&CardConfig> {
         self.action_cards.get(id)
     }
-    pub fn building(&self, id: &str) -> Option<&BuildingConfig> {
-        self.building_cards.get(id)
+    pub fn item(&self, id: &str) -> Option<&ItemConfig> {
+        self.items.get(id)
     }
 
-    pub fn unit_class(&self, id: &str) -> UnitClass {
-        self.unit(id).map(|u| u.required.class()).unwrap_or(UnitClass::Melee)
+    pub fn hero_title<'a>(&'a self, id: &'a str) -> &'a str {
+        self.hero(id).map(|h| h.required.title.as_str()).unwrap_or(id)
+    }
+    pub fn item_title<'a>(&'a self, id: &'a str) -> &'a str {
+        self.item(id).map(|i| i.required.title.as_str()).unwrap_or(id)
     }
 
-    /// Title + tier + accent for any card kind (used by market / UI).
-    pub fn card_face(&self, kind: CardKind, id: &str) -> Option<(&str, i32, &str)> {
+    /// Classes a player may start with.
+    pub fn starter_classes(&self) -> impl Iterator<Item = (&String, &HeroConfig)> {
+        self.heroes.iter().filter(|(_, h)| h.required.starter)
+    }
+
+    /// Title of a card of any kind.
+    pub fn card_title<'a>(&'a self, kind: CardKind, id: &'a str) -> &'a str {
         match kind {
-            CardKind::Action => self.card(id).map(|c| (c.required.title.as_str(), c.required.tier, c.required.accent.as_str())),
-            CardKind::Unit => self.unit(id).map(|c| (c.required.title.as_str(), c.required.tier, c.required.accent.as_str())),
-            CardKind::Building => self.building(id).map(|c| (c.required.title.as_str(), c.required.tier, c.required.accent.as_str())),
+            CardKind::Action => self.card(id).map(|c| c.required.title.as_str()).unwrap_or(id),
+            CardKind::Item => self.item_title(id),
+            CardKind::Hero => self.hero_title(id),
         }
     }
 
@@ -235,27 +233,22 @@ impl AssetPack {
     pub fn market_price(&self, kind: CardKind, id: &str) -> Option<Resources> {
         match kind {
             CardKind::Action => self.card(id).map(|c| c.buy.abs()),
-            CardKind::Unit => self.unit(id).map(|c| c.recruit.abs()),
-            CardKind::Building => self.building(id).map(|c| c.cost()),
+            CardKind::Item => self.item(id).map(|c| c.buy.abs()),
+            CardKind::Hero => self.hero(id).map(|c| c.buy.abs()),
         }
     }
 
-    /// All market-eligible ids of a kind, repeated by their `copies`.
-    pub fn market_pool(&self, kind: CardKind) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut push = |id: &String, market: bool, copies: i32| {
-            if market {
-                for _ in 0..copies.max(1) {
-                    out.push(id.clone());
-                }
-            }
-        };
-        match kind {
-            CardKind::Action => self.action_cards.iter().for_each(|(id, c)| push(id, c.required.market, c.required.copies)),
-            CardKind::Unit => self.unit_cards.iter().for_each(|(id, c)| push(id, c.required.market, c.required.copies)),
-            CardKind::Building => self.building_cards.iter().for_each(|(id, c)| push(id, c.required.market, c.required.copies)),
-        }
-        out
+    /// The market deck: every card for sale, repeated by its `copies`.
+    pub fn market_pool(&self) -> Vec<MarketCard> {
+        let actions = self.action_cards.iter().map(|(id, c)| (CardKind::Action, id, c.required.market, c.required.copies));
+        let items = self.items.iter().map(|(id, c)| (CardKind::Item, id, c.required.market, c.required.copies));
+        let heroes = self.heroes.iter().map(|(id, c)| (CardKind::Hero, id, c.required.market, c.required.copies));
+        actions
+            .chain(items)
+            .chain(heroes)
+            .filter(|(_, _, market, _)| *market)
+            .flat_map(|(kind, id, _, copies)| std::iter::repeat_n(MarketCard { kind, id: id.clone() }, copies.max(1) as usize))
+            .collect()
     }
 
     /// Market-eligible action cards of a tier (for booster effects).
@@ -270,6 +263,22 @@ impl AssetPack {
     pub fn center_tile(&self) -> Option<&String> {
         self.tiles.iter().find(|(_, t)| t.required.center).map(|(id, _)| id)
     }
+
+    /// Production per round of a list of nodes.
+    pub fn production(&self, nodes: &[String]) -> Resources {
+        let mut out = Resources::default();
+        for n in nodes.iter().filter_map(|n| self.nodes.get(n)) {
+            out.add_all(&n.production.materials);
+        }
+        out
+    }
+}
+
+/// A card in the market's single deck.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MarketCard {
+    pub kind: CardKind,
+    pub id: String,
 }
 
 fn load_file_or_default<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> AssetsResult<T> {
@@ -305,28 +314,21 @@ fn load_folder<T: for<'de> Deserialize<'de>>(dir: &Path) -> AssetsResult<BTreeMa
 // Global rules (assets/rules.toml)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RulesConfig {
     #[serde(rename = "Settings")]
     pub settings: RuleSettings,
+    #[serde(rename = "Economy")]
+    pub economy: EconomyRules,
+    #[serde(rename = "Combat")]
+    pub combat: CombatRules,
+    #[serde(rename = "Ruins")]
+    pub ruins: RuinRules,
     #[serde(rename = "Market")]
     pub market: MarketRules,
     #[serde(rename = "Coalition")]
     pub coalition: CoalitionRules,
-    #[serde(rename = "Supply")]
-    pub supply: SupplyRules,
-}
-
-impl Default for RulesConfig {
-    fn default() -> Self {
-        Self {
-            settings: RuleSettings::default(),
-            market: MarketRules::default(),
-            coalition: CoalitionRules::default(),
-            supply: SupplyRules::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -334,46 +336,75 @@ impl Default for RulesConfig {
 pub struct RuleSettings {
     pub map_radius: i32,
     pub win_points: u32,
-    pub max_combat_rounds: u32,
     pub reserve_slots: usize,
-    pub building_slots: usize,
+    /// Most heroes a player can lead at once.
+    pub max_heroes: usize,
 }
 
 impl Default for RuleSettings {
     fn default() -> Self {
-        Self { map_radius: 3, win_points: 5, max_combat_rounds: 5, reserve_slots: 2, building_slots: 2 }
+        Self { map_radius: 3, win_points: 5, reserve_slots: 2, max_heroes: 6 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EconomyRules {
+    /// Rounds of production already lying on every tile when the game starts.
+    pub starting_rounds: i32,
+}
+
+impl Default for EconomyRules {
+    fn default() -> Self {
+        Self { starting_rounds: 1 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CombatRules {
+    /// Combat rounds a hero must fight before it may retreat.
+    pub retreat_after: u32,
+}
+
+impl Default for CombatRules {
+    fn default() -> Self {
+        Self { retreat_after: 3 }
+    }
+}
+
+/// How many ruins of each level are scattered over a radius-3 map.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RuinRules {
+    pub level_1: usize,
+    pub level_2: usize,
+}
+
+impl Default for RuinRules {
+    fn default() -> Self {
+        Self { level_1: 5, level_2: 3 }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MarketRules {
-    pub action: usize,
-    pub unit: usize,
-    pub building: usize,
+    /// Cards on offer each round.
+    pub hand: usize,
 }
 
 impl Default for MarketRules {
     fn default() -> Self {
-        Self { action: 5, unit: 4, building: 3 }
-    }
-}
-
-impl MarketRules {
-    pub fn hand_size(&self, kind: CardKind) -> usize {
-        match kind {
-            CardKind::Action => self.action,
-            CardKind::Unit => self.unit,
-            CardKind::Building => self.building,
-        }
+        Self { hand: 10 }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CoalitionRules {
-    /// Neutral army stack id used for the Coalition (with its [Scaling]).
-    pub army: String,
+    /// Pack used for the Coalition (with its [Scaling]).
+    pub pack: String,
     /// Only march on the center when some player holds it; otherwise the
     /// center's garrison is left alone (prevents an unbeatable snowball).
     pub only_when_contested: bool,
@@ -381,20 +412,7 @@ pub struct CoalitionRules {
 
 impl Default for CoalitionRules {
     fn default() -> Self {
-        Self { army: "coalition".into(), only_when_contested: true }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SupplyRules {
-    /// Most supply an army can store (the "MAX 20" printed on the army board).
-    pub max_stock: i32,
-}
-
-impl Default for SupplyRules {
-    fn default() -> Self {
-        Self { max_stock: 20 }
+        Self { pack: "coalition".into(), only_when_contested: true }
     }
 }
 
@@ -416,8 +434,6 @@ pub struct FactionConfig {
     pub settings: FactionSettings,
     #[serde(rename = "StartingDeck", default)]
     pub starting_deck: StartingDeck,
-    #[serde(rename = "StartingArmy", default)]
-    pub starting_army: StartingArmy,
     #[serde(rename = "Hooks", default)]
     pub hooks: FactionHooks,
 }
@@ -476,16 +492,9 @@ pub struct StartingDeck {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct StartingArmy {
-    #[serde(default)]
-    pub units: BTreeMap<String, i32>,
-    #[serde(default)]
-    pub supply: i32,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FactionHooks {
-    /// Cards added to the discard pile after every military card (Cat Republic).
+    /// Cards added to the discard pile for every battle fought and every hero
+    /// hired (Cat Republic).
     #[serde(default)]
     pub military_clog: i32,
     #[serde(default)]
@@ -493,6 +502,12 @@ pub struct FactionHooks {
     /// Food gained per combat participated in (Zombie Fungus).
     #[serde(default)]
     pub combat_food: i32,
+    /// Extra materials for every tile gathered (Raccoons, Mole Guild).
+    #[serde(default)]
+    pub gather_bonus: Resources,
+    /// Only on tiles with a node of this kind ("metal", ...). Empty = any tile.
+    #[serde(default)]
+    pub gather_bonus_node: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -503,8 +518,9 @@ pub struct FactionHooks {
 pub struct TileConfig {
     #[serde(rename = "Required")]
     pub required: TileRequired,
-    #[serde(rename = "Neutrals", default)]
-    pub neutrals: BTreeMap<String, i32>,
+    /// Packs or creatures that hold the tile from the start.
+    #[serde(rename = "Guards", default)]
+    pub guards: BTreeMap<String, i32>,
     #[serde(rename = "Nodes", default)]
     pub nodes: BTreeMap<String, i32>,
 }
@@ -532,10 +548,6 @@ pub struct TileRequired {
     /// The win-condition center tile.
     #[serde(default)]
     pub center: bool,
-    #[serde(default = "yes")]
-    pub integrable: bool,
-    #[serde(default)]
-    pub building_slots: Option<usize>,
     /// Decorative model drawn on the tile (palace, great_oak, ...).
     #[serde(default)]
     pub model: String,
@@ -571,7 +583,7 @@ pub struct NodeConfig {
 pub struct NodeRequired {
     #[serde(default)]
     pub title: String,
-    /// Node family used by building bonuses ("food", "wood", "metal", "salt", ...).
+    /// Node family used by faction bonuses ("food", "wood", "metal", "salt", ...).
     #[serde(default)]
     pub kind: String,
     /// Procedural model shape (tree, rock, field, crystal, ...) if no glb present.
@@ -594,39 +606,6 @@ impl Default for NodeRequired {
 pub struct NodeProduction {
     #[serde(flatten)]
     pub materials: Resources,
-}
-
-// ---------------------------------------------------------------------------
-// Dice
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DiceConfig {
-    #[serde(rename = "Required")]
-    pub required: DiceRequired,
-    /// Faces may also be given at top level.
-    #[serde(default)]
-    pub faces: Vec<i32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DiceRequired {
-    pub name: String,
-    pub color: String,
-    #[serde(default)]
-    pub faces: Vec<i32>,
-    #[serde(default)]
-    pub description: String,
-}
-
-impl DiceConfig {
-    pub fn faces(&self) -> &[i32] {
-        if self.required.faces.is_empty() { &self.faces } else { &self.required.faces }
-    }
-    pub fn average(&self) -> f32 {
-        let f = self.faces();
-        if f.is_empty() { 0.0 } else { f.iter().sum::<i32>() as f32 / f.len() as f32 }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -660,7 +639,7 @@ pub struct CardRequired {
     pub ilustration: String,
     #[serde(default = "default_accent")]
     pub accent: String,
-    /// View to transition to when this card is selected (map, market, deck, army).
+    /// View to transition to when this card is selected (map, market, deck, heroes).
     #[serde(default)]
     pub view: Option<String>,
     /// Flavor text shown in italics under the rules text.
@@ -711,10 +690,10 @@ pub struct SellSpec {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EffectSpec {
     pub move_tiles: Option<i32>,
-    pub explore: Option<i32>,
-    pub integrate: bool,
+    /// Explore the ruin one of your heroes stands on.
+    pub explore: bool,
     pub gain: Resources,
-    pub gain_per_tile: Resources,
+    pub gain_per_hero: Resources,
     pub convert: Option<ConvertSpec>,
     pub draw: i32,
     pub discard: i32,
@@ -722,25 +701,28 @@ pub struct EffectSpec {
     pub store_card: i32,
     pub destroy_from_deck: i32,
     pub buy_from_market: Option<MarketBuySpec>,
+    /// Heroes that join you where the chosen hero stands.
     pub recruit: Option<(String, i32)>,
-    pub raise_army: Option<String>,
-    pub build: Option<String>,
-    pub heal_army: i32,
-    pub supply_army: i32,
+    /// Permanently add a node to the tile of one of your heroes.
+    pub add_node: Option<String>,
+    pub heal_hero: i32,
+    /// Uses restored to every item of one hero that is not a utility.
+    pub repair_hero: i32,
+    /// The chosen hero gathers its tile at once.
+    pub gather: bool,
     pub sell_cards: Option<SellSpec>,
     pub steal: Resources,
     /// Destroy up to N copies of the faction clog card from hand + discard.
     pub purge_clog: i32,
     pub self_destruct: bool,
     pub unplayable: bool,
-    pub military: bool,
     pub faction_hook: Option<String>,
 }
 
 /// What a card needs the player to pick before it can be submitted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TargetNeeds {
-    pub army: bool,
+    pub hero: bool,
     pub tile: Option<TileTarget>,
     pub cards: Option<CardPick>,
     pub market: bool,
@@ -749,16 +731,12 @@ pub struct TargetNeeds {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TileTarget {
-    /// Revealed tile reachable by the chosen army.
+    /// Tile reachable by the chosen hero.
     MoveDestination,
-    /// Face-down tile near your territory / armies.
-    Explore,
-    /// Revealed tile free of enemies, next to your land.
-    Integrate,
-    /// Your own integrated tile with a free building slot.
-    Build,
-    /// Your own integrated tile (to raise a new army).
-    OwnTile,
+    /// Unexplored ruin one of your heroes stands on.
+    Ruin,
+    /// Any tile one of your heroes stands on.
+    HeroTile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -777,19 +755,15 @@ impl EffectSpec {
     pub fn targets(&self) -> TargetNeeds {
         let mut t = TargetNeeds::default();
         if self.move_tiles.is_some() {
-            t.army = true;
+            t.hero = true;
             t.tile = Some(TileTarget::MoveDestination);
-        } else if self.explore.is_some() {
-            t.tile = Some(TileTarget::Explore);
-        } else if self.integrate {
-            t.tile = Some(TileTarget::Integrate);
-        } else if self.build.is_some() {
-            t.tile = Some(TileTarget::Build);
-        } else if self.raise_army.is_some() {
-            t.tile = Some(TileTarget::OwnTile);
+        } else if self.explore {
+            t.tile = Some(TileTarget::Ruin);
+        } else if self.add_node.is_some() {
+            t.tile = Some(TileTarget::HeroTile);
         }
-        if self.recruit.is_some() || self.heal_army > 0 || self.supply_army > 0 {
-            t.army = true;
+        if self.recruit.is_some() || self.heal_hero > 0 || self.repair_hero > 0 || self.gather {
+            t.hero = true;
         }
         t.cards = if self.store_card > 0 {
             Some(CardPick::Store(self.store_card))
@@ -802,34 +776,18 @@ impl EffectSpec {
         } else {
             None
         };
-        if let Some(m) = &self.buy_from_market {
-            t.market = true;
-            // Buying a unit needs an army; a building needs a tile — decided once
-            // the market card is chosen (see `market_targets`).
-            let _ = m;
-        }
+        t.market = self.buy_from_market.is_some();
         t.opponent = !self.steal.is_empty();
         t
     }
-
-    pub fn is_military(&self) -> bool {
-        self.military
-            || self.move_tiles.is_some()
-            || self.integrate
-            || self.recruit.is_some()
-            || self.raise_army.is_some()
-            || matches!(&self.buy_from_market, Some(MarketBuySpec { kind: Some(CardKind::Unit), .. }))
-    }
 }
 
-/// Extra targets needed for a market purchase of `kind`.
-pub fn market_targets(kind: CardKind) -> (bool, Option<TileTarget>) {
-    match kind {
-        CardKind::Action => (false, None),
-        CardKind::Unit => (true, None),
-        CardKind::Building => (false, Some(TileTarget::Build)),
-    }
-}
+/// Keys understood in `[Effect]`.
+const EFFECT_KEYS: [&str; 22] = [
+    "move", "explore", "gain", "gain_per_hero", "convert", "draw", "discard", "boosters", "store_card",
+    "destroy_from_deck", "buy_from_market", "recruit", "add_node", "heal_hero", "repair_hero", "gather",
+    "sell_cards", "steal", "purge_clog", "destroy_itself", "unplayable", "faction_hook",
+];
 
 impl CardConfig {
     /// Flatten `[Play]` and `[Effect]` into a cost + effect spec.
@@ -847,27 +805,25 @@ impl CardConfig {
         }
         let e = &mut parsed.effect;
         e.move_tiles = int(&merged, "move");
-        e.explore = int(&merged, "explore").or_else(|| int(&merged, "reveal")).or(bool_val(&merged, "explore").then_some(1));
-        e.integrate = bool_val(&merged, "integrate");
+        e.explore = bool_val(&merged, "explore");
         e.gain = res_map(merged.get("gain"));
-        e.gain_per_tile = res_map(merged.get("gain_per_tile"));
+        e.gain_per_hero = res_map(merged.get("gain_per_hero"));
         e.draw = int(&merged, "draw").unwrap_or(0);
         e.discard = int(&merged, "discard").unwrap_or(0);
         e.store_card = int(&merged, "store_card").unwrap_or(0);
         e.destroy_from_deck = int(&merged, "destroy_from_deck").unwrap_or(0);
-        e.heal_army = int(&merged, "heal_army").unwrap_or(0);
-        e.supply_army = int(&merged, "supply_army").unwrap_or(0);
+        e.heal_hero = int(&merged, "heal_hero").unwrap_or(0);
+        e.repair_hero = int(&merged, "repair_hero").unwrap_or(0);
+        e.gather = bool_val(&merged, "gather");
         e.purge_clog = int(&merged, "purge_clog").unwrap_or(0);
         e.self_destruct = bool_val(&merged, "destroy_itself") || bool_val(&merged, "self_destruct");
         e.unplayable = bool_val(&merged, "unplayable");
-        e.military = bool_val(&merged, "military");
         e.steal = res_map(merged.get("steal"));
-        e.build = str_val(&merged, "build");
-        e.raise_army = str_val(&merged, "raise_army");
+        e.add_node = str_val(&merged, "add_node");
         e.recruit = match merged.get("recruit") {
             Some(Value::String(s)) => Some((s.clone(), 1)),
             Some(Value::Table(t)) => t
-                .get("unit")
+                .get("hero")
                 .and_then(|u| u.as_str())
                 .map(|u| (u.to_string(), t.get("count").and_then(|c| c.as_integer()).unwrap_or(1) as i32)),
             _ => None,
@@ -926,8 +882,6 @@ impl CardConfig {
                     times: 1,
                 });
             }
-            Some("build_salt_mine") if e.build.is_none() => e.build = Some("salt_mine".into()),
-            Some("summon_dead") if e.recruit.is_none() => e.recruit = Some(("dead_militia".into(), 1)),
             _ => {}
         }
         self.parsed = parsed;
@@ -956,35 +910,256 @@ fn res_map(v: Option<&Value>) -> Resources {
 }
 
 // ---------------------------------------------------------------------------
-// Units
+// Combat actions (shared by heroes and items)
 // ---------------------------------------------------------------------------
 
+/// Whom a combat action may be used on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TargetKind {
+    /// The hero itself; nothing to pick.
+    #[default]
+    #[serde(rename = "self")]
+    Oneself,
+    /// Another hero on your side.
+    Ally,
+    /// Any hero on your side, the user included.
+    Friend,
+    /// Every hero on your side; nothing to pick.
+    Team,
+    Enemy,
+}
+
+/// An effect that gets its own roll, e.g. 3 hit to 8 blank fields.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct UnitConfig {
-    #[serde(rename = "Required")]
-    pub required: UnitRequired,
-    #[serde(rename = "Stats", default)]
-    pub stats: UnitStats,
-    #[serde(rename = "Recruit", default)]
-    pub recruit: Resources,
+pub struct ChanceSpec {
+    pub effect: Effect,
+    #[serde(default = "one")]
+    pub points: i32,
+    pub hit: [i32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct UnitRequired {
-    pub title: String,
+pub struct PerEffect {
+    pub effect: Effect,
+    pub times: i32,
+}
+
+/// One thing a hero can do in a combat round (spec 6.3).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ActionSpec {
+    pub name: String,
+    pub target: TargetKind,
+    /// Up to this many targets.
+    #[serde(deserialize_with = "at_least_one")]
+    pub targets: usize,
+    /// `[hit fields, blank fields]` of the wheel. Absent = always lands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hit: Option<[i32; 2]>,
+    pub damage: i32,
+    pub fire: bool,
+    /// Damage for every point of an effect on the target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub damage_per: Option<PerEffect>,
+    /// Remove an effect from the target and deal this much damage per point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detonate: Option<PerEffect>,
+    /// Effects put on every target that is hit.
+    pub apply: BTreeMap<Effect, i32>,
+    pub chance: Vec<ChanceSpec>,
+    /// Effects put on the user.
+    pub apply_self: BTreeMap<Effect, i32>,
+    pub heal: i32,
+    pub heal_full: bool,
+    pub heal_self: i32,
+    pub self_damage: i32,
+    /// Percent of the HP taken that heals the user.
+    pub leech: i32,
+    /// Effects removed entirely from the target.
+    pub clear: Vec<Effect>,
+    /// Points of effects removed from the target.
+    pub reduce: BTreeMap<Effect, i32>,
+    /// Turn the user's points of an effect into HP (`times` per point).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consume: Option<PerEffect>,
+    /// Uses restored to one chosen item that is not a utility.
+    pub repair: i32,
+    // Stances, which hold for the whole round even before the hero's turn:
+    /// Take the attacks aimed at the target.
+    pub guard: bool,
+    /// Negate attacks that hit.
+    pub parry: bool,
+    /// Damage suffered for every attack parried.
+    pub parry_damage: i32,
+    /// Damage dealt back to attackers.
+    pub retaliate: i32,
+    pub retaliate_apply: BTreeMap<Effect, i32>,
+    pub ignore_retaliation: bool,
+    pub ignore_parry: bool,
+    pub ignore_defense: bool,
+    /// Allows a second action in the same round.
+    pub second_action: bool,
+}
+
+fn at_least_one<'de, D: serde::Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+    Ok(usize::deserialize(d)?.max(1))
+}
+
+impl ActionSpec {
+    /// Number of targets, treating an unset value as one.
+    pub fn max_targets(&self) -> usize {
+        self.targets.max(1)
+    }
+
+    /// Deals damage to enemies, so it can be guarded, parried and answered.
+    pub fn is_attack(&self) -> bool {
+        self.is_hostile() && (self.damage > 0 || self.damage_per.is_some() || self.detonate.is_some())
+    }
+
+    pub fn is_hostile(&self) -> bool {
+        self.target == TargetKind::Enemy
+    }
+
+    /// Held ready from the start of the round and used the moment the hero (or
+    /// the one it guards) is attacked.
+    pub fn is_reaction(&self) -> bool {
+        self.guard || self.parry || self.retaliate > 0 || (self.target == TargetKind::Oneself && self.apply.contains_key(&Effect::Defense))
+    }
+
+    pub fn needs_target(&self) -> bool {
+        !matches!(self.target, TargetKind::Oneself | TargetKind::Team)
+    }
+
+    /// Rules text, generated so that it always matches the numbers.
+    pub fn describe(&self) -> String {
+        let fields = |h: &[i32; 2]| format!("{}:{}", h[0], h[1]);
+        let list = |m: &BTreeMap<Effect, i32>| m.iter().map(|(e, n)| format!("{n} <{}>", e.key())).collect::<Vec<_>>().join(", ");
+        let mut out: Vec<String> = Vec::new();
+        let n = self.max_targets();
+        let who = match self.target {
+            TargetKind::Oneself => String::new(),
+            TargetKind::Ally => "Another hero of yours".into(),
+            TargetKind::Friend if n > 1 => format!("Up to {n} of your heroes"),
+            TargetKind::Friend => "One of your heroes".into(),
+            TargetKind::Team => "All your heroes".into(),
+            TargetKind::Enemy if n > 1 => format!("Up to {n} enemies"),
+            TargetKind::Enemy => "One enemy".into(),
+        };
+        if !who.is_empty() {
+            out.push(match &self.hit {
+                Some(h) => format!("{who}, {} to hit.", fields(h)),
+                None => format!("{who}."),
+            });
+        }
+        if self.damage > 0 {
+            out.push(format!("{}{} damage.", self.damage, if self.fire { " fire" } else { "" }));
+        }
+        if let Some(d) = &self.damage_per {
+            out.push(format!("{} damage per <{}>.", d.times, d.effect.key()));
+        }
+        if let Some(d) = &self.detonate {
+            out.push(format!("Removes all <{}> for {} damage each.", d.effect.key(), d.times));
+        }
+        if self.leech > 0 {
+            out.push(format!("Heals you for {}% of the damage.", self.leech));
+        }
+        if !self.apply.is_empty() {
+            out.push(format!("+{}.", list(&self.apply)));
+        }
+        for c in &self.chance {
+            out.push(format!("{} <{}>: {}.", c.points, c.effect.key(), fields(&c.hit)));
+        }
+        if self.heal_full {
+            out.push("<heal> to full.".into());
+        } else if self.heal > 0 {
+            out.push(format!("<heal> {}.", self.heal));
+        }
+        if !self.clear.is_empty() {
+            out.push(format!("Removes all {}.", self.clear.iter().map(|e| format!("<{}>", e.key())).collect::<Vec<_>>().join(", ")));
+        }
+        if !self.reduce.is_empty() {
+            out.push(format!("Removes {}.", list(&self.reduce)));
+        }
+        if let Some(c) = &self.consume {
+            out.push(format!("Turns your <{}> into {} HP each.", c.effect.key(), c.times));
+        }
+        if self.repair > 0 {
+            out.push(format!("Repairs {} uses of one weapon or armor.", self.repair));
+        }
+        if self.guard {
+            out.push("You take every attack aimed at that hero.".into());
+        }
+        if self.parry {
+            out.push("Parries attacks.".into());
+        }
+        if self.parry_damage > 0 {
+            out.push(format!("You lose {} HP per parry.", self.parry_damage));
+        }
+        if self.retaliate > 0 || !self.retaliate_apply.is_empty() {
+            let extra = if self.retaliate_apply.is_empty() { String::new() } else { format!(" and {}", list(&self.retaliate_apply)) };
+            out.push(format!("Retaliates with {} damage{extra}.", self.retaliate));
+        }
+        if self.heal_self > 0 {
+            out.push(format!("You <heal> {}.", self.heal_self));
+        }
+        if self.self_damage > 0 {
+            out.push(format!("You lose {} HP.", self.self_damage));
+        }
+        if !self.apply_self.is_empty() {
+            out.push(format!("You get {}.", list(&self.apply_self)));
+        }
+        let ignores: Vec<&str> = [(self.ignore_parry, "parry"), (self.ignore_defense, "defense"), (self.ignore_retaliation, "retaliation")]
+            .into_iter()
+            .filter_map(|(on, name)| on.then_some(name))
+            .collect();
+        if !ignores.is_empty() {
+            out.push(format!("Ignores {}.", ignores.join(" and ")));
+        }
+        if self.second_action {
+            out.push("You may act again.".into());
+        }
+        out.join(" ")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Heroes
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeroConfig {
+    #[serde(rename = "Required")]
+    pub required: HeroRequired,
+    #[serde(rename = "Stats", default)]
+    pub stats: HeroStats,
+    #[serde(rename = "Modifiers", default)]
+    pub modifiers: HeroModifiers,
+    #[serde(rename = "Action", default)]
+    pub actions: Vec<ActionSpec>,
+    /// Market price.
+    #[serde(rename = "Buy", default)]
+    pub buy: Resources,
+    /// Items a player's first hero of this class carries.
     #[serde(default)]
-    pub description: String,
+    pub starting_items: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeroRequired {
+    pub title: String,
     #[serde(default)]
     pub tier: i32,
     #[serde(default)]
     pub ilustration: String,
     #[serde(default = "default_accent")]
     pub accent: String,
-    #[serde(default = "default_melee")]
-    pub class: String,
     #[serde(default)]
     pub flavor: String,
-    #[serde(default = "yes")]
+    /// Players may choose this class for their first hero.
+    #[serde(default)]
+    pub starter: bool,
+    #[serde(default)]
     pub market: bool,
     #[serde(default = "one")]
     pub copies: i32,
@@ -992,74 +1167,120 @@ pub struct UnitRequired {
     pub faction: String,
 }
 
-fn default_melee() -> String {
-    "melee".into()
-}
-
-impl UnitRequired {
-    pub fn class(&self) -> UnitClass {
-        match self.class.as_str() {
-            "ranged" => UnitClass::Ranged,
-            "supply" => UnitClass::Supply,
-            _ => UnitClass::Melee,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct UnitStats {
-    #[serde(default = "one")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HeroStats {
     pub hp: i32,
-    #[serde(default)]
-    pub supply: i32,
-    #[serde(default)]
-    pub dice: BTreeMap<String, i32>,
+    pub initiative: i32,
+    /// HP regained at the end of every board round.
+    pub regen: i32,
 }
 
-impl Default for UnitStats {
-    fn default() -> Self {
-        Self { hp: 1, supply: 0, dice: BTreeMap::new() }
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HeroModifiers {
+    /// Extra blank fields when someone tries to put these effects on the hero.
+    pub resist: BTreeMap<Effect, i32>,
+    /// Points an effect fades by each round, instead of 1.
+    pub decay: BTreeMap<Effect, i32>,
+}
+
+impl HeroConfig {
+    /// Text for the modifiers, or nothing.
+    pub fn describe_modifiers(&self) -> String {
+        let resist = self.modifiers.resist.iter().map(|(e, n)| format!("+{n} blank fields to get <{}>.", e.key()));
+        let decay = self.modifiers.decay.iter().map(|(e, n)| format!("<{}> fades by {n}.", e.key()));
+        resist.chain(decay).collect::<Vec<_>>().join(" ")
     }
 }
 
 // ---------------------------------------------------------------------------
-// Buildings
+// Items
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BuildingConfig {
+pub struct ItemConfig {
     #[serde(rename = "Required")]
-    pub required: CardRequired,
-    #[serde(rename = "Build", alias = "Buy", default)]
-    pub build: Resources,
-    #[serde(rename = "Production", default)]
-    pub production: BuildingProduction,
-    #[serde(rename = "Upkeep", default)]
-    pub upkeep: Resources,
-    /// Boost to nodes of a given kind on the same tile.
+    pub required: ItemRequired,
+    /// Added to the wearer's stats while the item is not broken.
     #[serde(rename = "Bonus", default)]
-    pub bonus: Option<NodeBonus>,
+    pub bonus: HeroStats,
+    #[serde(rename = "Action", default)]
+    pub actions: Vec<ActionSpec>,
+    #[serde(rename = "Buy", default)]
+    pub buy: Resources,
 }
 
-impl BuildingConfig {
-    pub fn cost(&self) -> Resources {
-        self.build.abs()
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ItemRequired {
+    pub title: String,
+    pub slot: Slot,
+    /// Durability.
+    pub uses: i32,
+    /// Hero classes able to use it. Empty = everyone.
+    #[serde(default)]
+    pub classes: Vec<String>,
+    #[serde(default)]
+    pub tier: i32,
+    #[serde(default)]
+    pub ilustration: String,
+    #[serde(default = "default_accent")]
+    pub accent: String,
+    #[serde(default)]
+    pub flavor: String,
+    #[serde(default = "yes")]
+    pub market: bool,
+    #[serde(default = "one")]
+    pub copies: i32,
+}
+
+impl ItemConfig {
+    pub fn fits_class(&self, class: &str) -> bool {
+        self.required.classes.is_empty() || self.required.classes.iter().any(|c| c == class)
+    }
+
+    /// "+2 initiative, +2 HP", or nothing.
+    pub fn describe_bonus(&self) -> String {
+        [(self.bonus.hp, "HP"), (self.bonus.initiative, "initiative"), (self.bonus.regen, "regen")]
+            .into_iter()
+            .filter(|(n, _)| *n != 0)
+            .map(|(n, what)| format!("{n:+} {what}"))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct BuildingProduction {
-    #[serde(flatten)]
-    pub materials: Resources,
-    #[serde(default)]
-    pub draw: i32,
+// ---------------------------------------------------------------------------
+// Ruins
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuinConfig {
+    #[serde(rename = "Required")]
+    pub required: RuinRequired,
+    /// Packs or creatures that appear when the ruin is explored.
+    #[serde(rename = "Guards", default)]
+    pub guards: BTreeMap<String, i32>,
+    /// Materials dropped on the tile, for whoever gathers it.
+    #[serde(rename = "Loot", default)]
+    pub loot: Resources,
+    /// Nodes added to the tile for the rest of the game.
+    #[serde(rename = "Nodes", default)]
+    pub nodes: BTreeMap<String, i32>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct NodeBonus {
-    pub node_kind: String,
-    #[serde(flatten)]
-    pub per_node: Resources,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuinRequired {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    /// 1 or 2: higher levels have stronger guards and better loot.
+    pub level: i32,
+    #[serde(default = "one")]
+    pub weight: i32,
+    /// Random market items of these tiers that lie in the ruin.
+    #[serde(default)]
+    pub item_tiers: Vec<i32>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1079,22 +1300,11 @@ pub struct EventRequired {
     pub title: String,
     #[serde(default)]
     pub description: String,
+    /// Ruin levels where it can happen. Empty = any.
     #[serde(default)]
-    pub ring: Vec<i32>,
+    pub levels: Vec<i32>,
     #[serde(default = "one")]
     pub weight: i32,
-    #[serde(default)]
-    pub ilustration: String,
-}
-
-impl EventRequired {
-    pub fn ring_contains(&self, ring: i32) -> bool {
-        match self.ring.as_slice() {
-            [] => true,
-            [only] => *only == ring,
-            [a, b, ..] => (*a.min(b)..=*a.max(b)).contains(&ring),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1108,57 +1318,43 @@ pub struct EventOption {
     pub reward: Resources,
     #[serde(default)]
     pub draw: i32,
-    /// Neutral stacks / units added to the revealed tile.
+    /// Packs or creatures that join the ruin's guards.
     #[serde(default)]
-    pub spawn_neutrals: BTreeMap<String, i32>,
+    pub spawn_guards: BTreeMap<String, i32>,
     /// Action cards put into the explorer's discard pile.
     #[serde(default)]
     pub cards: Vec<String>,
-    /// Units that join the explorer's nearest army.
+    /// Items put into the explorer's stash.
+    #[serde(default)]
+    pub items: Vec<String>,
+    /// Heroes or creatures that join the explorer at the ruin.
     #[serde(default)]
     pub recruit: BTreeMap<String, i32>,
-    /// Remove neutral armies from the tile (they flee / are bribed).
+    /// The ruin's guards leave.
     #[serde(default)]
-    pub clear_neutrals: bool,
-    /// Integrate the tile immediately if it is free of hostile armies.
-    #[serde(default)]
-    pub integrate: bool,
+    pub clear_guards: bool,
 }
 
 // ---------------------------------------------------------------------------
-// Neutral armies
+// Packs of neutral creatures
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct NeutralArmyConfig {
-    #[serde(rename = "Required", default)]
-    pub required: NeutralRequired,
-    #[serde(rename = "Units", default)]
-    pub units: BTreeMap<String, i32>,
-    #[serde(rename = "Scaling", default)]
-    pub scaling: NeutralScaling,
-    #[serde(default, alias = "Banner")]
-    pub banner: BannerConfig,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct NeutralRequired {
+pub struct PackConfig {
     #[serde(default)]
     pub title: String,
+    #[serde(rename = "Heroes", default)]
+    pub heroes: BTreeMap<String, i32>,
+    #[serde(rename = "Scaling", default)]
+    pub scaling: PackScaling,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct NeutralScaling {
+pub struct PackScaling {
     #[serde(default)]
     pub per_round: BTreeMap<String, i32>,
     #[serde(default)]
     pub per_two_rounds: BTreeMap<String, i32>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct BannerConfig {
-    #[serde(default)]
-    pub color: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -1173,7 +1369,7 @@ pub enum MarkupSpan {
 }
 
 /// Split description text into spans, replacing `<food>`, `<move>`, ... with
-/// colored keywords (spec 7.2). Unknown tokens are kept verbatim.
+/// colored keywords. Unknown tokens are kept verbatim.
 pub fn parse_markup(text: &str) -> Vec<MarkupSpan> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -1200,14 +1396,17 @@ fn keyword(token: &str) -> Option<(&'static str, &'static str)> {
     if let Some(m) = Material::from_key(token) {
         return Some((m.name(), m.color()));
     }
+    if let Some(e) = Effect::from_key(token) {
+        return Some((e.name(), e.color()));
+    }
     Some(match token {
         "discard" => ("Discard", "#e74c3c"),
         "draw" => ("Draw", "#48c9b0"),
         "move" => ("Move", "#a3e4d7"),
         "destroyed" | "destroy" => ("Destroyed", "#c0392b"),
-        "integrate" => ("Integrate", "#58d68d"),
         "explore" => ("Explore", "#f8c471"),
-        "supply" => ("Supply", "#bb8fce"),
+        "repair" => ("Repair", "#bb8fce"),
+        "gather" => ("Gather", "#58d68d"),
         "recruit" => ("Recruit", "#f1948a"),
         "build" => ("Build", "#d4ac0d"),
         "store" => ("Store", "#85c1e9"),
@@ -1252,7 +1451,6 @@ food=-2
         assert!(c.parsed.effect.self_destruct);
         assert_eq!(c.parsed.effect.gain.ap, 1);
         assert_eq!(c.buy.abs().food, 2);
-        assert!(c.parsed.effect.is_military());
     }
 
     #[test]

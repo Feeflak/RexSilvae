@@ -1,6 +1,6 @@
 [Required]
 title = "Mole Guild"
-description = "Master miners who dig up metal and forge it into steel, unlocking the priciest cards early. Mediocre at everything else."
+description = "Master miners. Their heroes gather 1 extra metal from every tile with metal, tunnel farther than others march, and forge steel early."
 start_tile = "mole_warrens"
 accent = "#b7950b"
 ilustration = "./ilustration.png"
@@ -8,18 +8,18 @@ ilustration = "./ilustration.png"
 [Palace]
 title = "The Undermarket"
 ap = 3
-food = 3
 
 [Start]
 food = 5
 wood = 4
-metal = 1
+metal = 2
 
 [Settings]
 draw_per_round = 5
 
 [StartingDeck]
-cards = { forge_steel = 1, deep_dig = 2, tunnel_march = 2, scout_the_woods = 1, forage = 3, claim_land = 1, trade_caravan = 2 }
+cards = { tunnel_march = 3, march = 1, deep_dig = 1, forge_steel = 1, forage = 2, field_repairs = 1, search_the_ruins = 1, trade_caravan = 2 }
 
-[StartingArmy]
-units = { mole_miners = 3, badger_baggage = 1 }
+[Hooks]
+gather_bonus = { metal = 1 }
+gather_bonus_node = "metal"

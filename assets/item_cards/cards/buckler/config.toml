@@ -1,0 +1,19 @@
+[Required]
+title = "Buckler"
+slot = "secondary"
+uses = 3
+classes = ["rogue"]
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#3f6f8f"
+flavor = "All in the wrist."
+copies = 1
+
+[[Action]]
+name = "Parry"
+target = "self"
+parry = true
+
+[Buy]
+wood = 4
+metal = 1

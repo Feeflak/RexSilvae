@@ -1,0 +1,26 @@
+[Required]
+title = "Crow Bandit"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#283747"
+flavor = "Steals shiny things. Throws the rest."
+market = false
+
+[Stats]
+hp = 4
+initiative = 3
+regen = 1
+
+[[Action]]
+name = "Throw Knife"
+target = "enemy"
+hit = [4, 4]
+damage = 2
+ignore_retaliation = true
+
+[[Action]]
+name = "Peck the Eyes"
+target = "enemy"
+hit = [5, 3]
+damage = 1
+apply = { daze = 1 }

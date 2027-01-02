@@ -58,12 +58,22 @@ async fn main() {
     until(&mut b, |m| matches!(m, ServerMessage::Error(_))).await;
     send(&mut b, ClientMessage::ChooseFaction("cat_republic".into())).await;
     until(&mut a, |m| matches!(m, ServerMessage::Lobby(l) if l.players.len() == 2 && l.players[1].faction.is_some())).await;
+    send(&mut a, ClientMessage::ChooseClass("grey_wolf".into())).await; // rejected: not a starting class
+    until(&mut a, |m| matches!(m, ServerMessage::Error(_))).await;
+    send(&mut a, ClientMessage::ChooseClass("rogue".into())).await;
+    until(&mut a, |m| matches!(m, ServerMessage::Lobby(l) if l.players[0].class.as_deref() == Some("rogue"))).await;
     send(&mut b, ClientMessage::StartGame).await; // rejected: not host
     until(&mut b, |m| matches!(m, ServerMessage::Error(_))).await;
     send(&mut a, ClientMessage::StartGame).await;
     let s = until(&mut a, |m| matches!(m, ServerMessage::State(_))).await;
     if let ServerMessage::State(v) = s {
         println!("Game started: round {}, Alice hand {} cards, {} tiles", v.round, v.me.hand.len(), v.tiles.len());
+        let hero = v.tiles.values().flat_map(|t| &t.heroes).find(|h| h.owner == rexsilvae_shared::types::Side::Player(0)).unwrap();
+        assert_eq!(hero.config_id, "rogue");
+        assert_eq!(hero.items.len(), 5);
+        let item = hero.items[0].uid;
+        send(&mut a, ClientMessage::MoveItem { item, hero: None }).await;
+        until(&mut a, |m| matches!(m, ServerMessage::State(v) if v.me.stash.len() == 1)).await;
     }
     send(&mut a, ClientMessage::SubmitTurn(TurnAction::Pass)).await;
     send(&mut b, ClientMessage::SubmitTurn(TurnAction::Pass)).await;

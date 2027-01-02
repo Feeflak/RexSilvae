@@ -1,0 +1,24 @@
+[Required]
+title = "Coalition Crossbow"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#922b21"
+flavor = "Disciplined, mechanical, relentless."
+market = false
+
+[Stats]
+hp = 5
+initiative = 3
+regen = 1
+
+[[Action]]
+name = "Bolt"
+target = "enemy"
+hit = [4, 4]
+damage = 4
+ignore_retaliation = true
+
+[[Action]]
+name = "Take Aim"
+target = "enemy"
+apply = { marked = 2 }

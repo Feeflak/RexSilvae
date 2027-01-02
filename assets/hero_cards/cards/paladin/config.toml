@@ -1,0 +1,38 @@
+# Carried by a player's first hero of this class.
+starting_items = ["mace", "small_shield", "chain_armor", "bandage", "healing_herbs"]
+
+[Required]
+title = "Paladin"
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#d4ac0d"
+flavor = "Stands in front. Complains afterwards."
+starter = true
+market = true
+copies = 2
+
+[Stats]
+hp = 14
+initiative = 1
+regen = 3
+
+[Modifiers]
+resist = { bleeding = 2 }
+
+[[Action]]
+name = "Body Guard"
+target = "ally"
+guard = true
+retaliate = 2
+
+[[Action]]
+name = "Pray"
+target = "friend"
+targets = 2
+clear = ["curse"]
+heal_self = 3
+
+[Buy]
+food = 11
+metal = 1
+wood = 2

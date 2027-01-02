@@ -1,0 +1,21 @@
+[Required]
+title = "Mace"
+slot = "primary"
+uses = 7
+classes = ["paladin"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#8e5b3a"
+flavor = "Blessed, and heavy."
+copies = 1
+
+[[Action]]
+name = "Blunt Force"
+target = "enemy"
+hit = [6, 4]
+damage = 5
+apply = { daze = 2 }
+
+[Buy]
+wood = 3
+metal = 1

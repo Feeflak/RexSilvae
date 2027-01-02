@@ -1,0 +1,24 @@
+[Required]
+title = "Coalition Footman"
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#b03a2e"
+flavor = "Lion-sworn infantry from beyond the river."
+market = false
+
+[Stats]
+hp = 8
+initiative = 2
+regen = 2
+
+[[Action]]
+name = "Spear Thrust"
+target = "enemy"
+hit = [5, 4]
+damage = 3
+
+[[Action]]
+name = "Shield Wall"
+target = "ally"
+guard = true
+retaliate = 1

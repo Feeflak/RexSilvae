@@ -1,9 +1,0 @@
-[Required]
-title = "Wolf Pack"
-
-[Units]
-forest_forager = 1
-grey_wolf = 2
-
-[banner]
-color = "#7f8c8d"

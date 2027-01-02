@@ -1,0 +1,8 @@
+title = "Coalition Host"
+
+[Heroes]
+coalition_footman = 1
+coalition_crossbow = 1
+
+[Scaling]
+per_two_rounds = { coalition_footman = 1 }

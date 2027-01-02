@@ -1,6 +1,6 @@
 [Required]
 title = "Moonlit Blitz"
-description = "<move> an army up to 4 tiles, give it +4 <supply> and gain 2 <ap>. Gets <destroyed> after use."
+description = "<move> one hero up to 4 tiles and gain 2 <ap>. Gets <destroyed> after use."
 tier = 4
 ilustration = "./ilustration.png"
 accent = "#d4ac0d"
@@ -12,14 +12,12 @@ faction = ""
 
 [Play]
 ap = 1
-food = 3
 
 [Effect]
 move = 4
-supply_army = 4
 gain = { ap = 2 }
 destroy_itself = true
 
 [Buy]
-food = 5
-metal = 1
+food = 3
+wood = 2

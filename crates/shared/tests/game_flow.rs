@@ -1,499 +1,633 @@
-use rexsilvae_shared::assets::AssetPack;
-use rexsilvae_shared::combat::{DuelStep, auto_assign, HitAssignment, UnitHit};
-use rexsilvae_shared::state::{GameState, MarketPick, PlayAction, Settings, TurnAction, load_default_assets};
+mod bots;
+
+use bots::*;
+use rexsilvae_shared::assets::{MarketCard, TileTarget};
+use rexsilvae_shared::combat::{ActionSource, Duel, DuelStep, Order, PlannedAction, stats};
+use rexsilvae_shared::map_gen::{new_hero, new_item};
+use rexsilvae_shared::state::{GameState, MarketPick, PlayAction, TurnAction};
 use rexsilvae_shared::targeting;
-use rexsilvae_shared::types::{Army, CardInstance, CardKind, HexCoord, Phase, Side, Strategy, TileState, UnitInstance};
+use rexsilvae_shared::types::{CardInstance, CardKind, Effect, HexCoord, Phase, Side, Slot};
 
-fn assets() -> AssetPack {
-    load_default_assets().expect("assets load")
-}
+const ARENA: HexCoord = HexCoord { q: 2, r: -1 };
 
-fn new_game(assets: &AssetPack, factions: &[&str], seed: u64) -> GameState {
-    let names = (0..factions.len()).map(|i| format!("P{i}")).collect();
-    GameState::new(Settings::from_rules(assets), names, factions.iter().map(|s| s.to_string()).collect(), assets, seed)
-}
-
-fn give(state: &mut GameState, p: usize, card: &str) -> u64 {
-    let uid = state.ids.uid();
-    state.players[p].hand.push(CardInstance { uid, config_id: card.into() });
+fn give(s: &mut GameState, p: usize, card: &str) -> u64 {
+    let uid = s.ids.uid();
+    s.players[p].hand.push(CardInstance { uid, config_id: card.into() });
     uid
 }
 
-fn army_of(state: &GameState, p: usize) -> u64 {
-    targeting::own_armies(&state.tiles, p)[0].0
+fn rich(s: &mut GameState, p: usize) {
+    let r = &mut s.players[p].resources;
+    (r.ap, r.food, r.wood, r.metal, r.steel, r.salt) = (20, 50, 50, 50, 50, 50);
 }
 
-fn pass_all(state: &mut GameState, assets: &AssetPack) {
-    for p in state.active_players() {
-        if state.players[p].submitted.is_none() {
-            state.submit_turn(p, TurnAction::Pass, assets).unwrap();
+fn play(s: &mut GameState, p: usize, a: PlayAction) {
+    let a_ = assets();
+    s.submit_turn(p, TurnAction::Play(a), &a_).unwrap();
+    for q in s.active_players() {
+        if q != p && s.players[q].submitted.is_none() {
+            s.submit_turn(q, TurnAction::Pass, &a_).unwrap();
         }
     }
 }
 
-/// Drive combat to completion with a per-army strategy policy; hits auto-assigned.
-/// Spin every wheel of the pending strike.
-fn spin_all(state: &mut GameState) {
-    let p = state.combat.as_ref().unwrap().duel.as_ref().unwrap().pending.clone().unwrap();
-    for i in 0..p.dice.len() {
-        state.spin_wheel(p.by_player, i).unwrap();
+fn place(s: &mut GameState, side: Side, class: &str, items: &[&str]) -> u64 {
+    let a = assets();
+    let mut h = new_hero(&a, class, side, 9, &mut s.ids);
+    for i in items {
+        h.items.push(new_item(&a, i, &mut s.ids));
     }
-}
-
-fn run_combat(state: &mut GameState, assets: &AssetPack, policy: impl Fn(&GameState, u64, Side) -> Strategy) {
-    let mut guard = 0;
-    while state.phase == Phase::Combat {
-        guard += 1;
-        assert!(guard < 2000, "combat did not terminate");
-        let duel = state.combat.as_ref().unwrap().duel.clone().expect("duel");
-        match duel.step {
-            DuelStep::Strategies => {
-                for o in duel.orders.iter().filter(|o| o.strategy.is_none()) {
-                    let ctrl = state.controller_of(o.side).unwrap();
-                    let s = policy(state, o.army, o.side);
-                    // Unaffordable orders are refused; this player then regroups.
-                    if state.submit_strategy(ctrl, o.army, s, assets).is_err() {
-                        state.submit_strategy(ctrl, o.army, Strategy::Regroup, assets).unwrap();
-                    }
-                    if state.phase != Phase::Combat {
-                        break;
-                    }
-                }
-            }
-            DuelStep::AssignHits => {
-                let p = duel.pending.clone().unwrap();
-                let target = state.army(p.target).unwrap().clone();
-                let a = auto_assign(&target, &p, assets);
-                spin_all(state);
-                state.assign_hits(p.by_player, a, assets).unwrap();
-            }
-            DuelStep::Strikes => panic!("engine stalled in Strikes"),
-        }
-    }
-}
-
-fn first_enemy(state: &GameState, army: u64, side: Side) -> u64 {
-    let d = state.combat.as_ref().unwrap().duel.as_ref().unwrap();
-    let _ = army;
-    d.orders.iter().find(|o| o.side != side).unwrap().army
-}
-
-fn place_army(state: &mut GameState, owner: Side, coord: HexCoord, units: &[(&str, usize)], assets: &AssetPack) -> u64 {
-    let mut list = Vec::new();
-    for (id, n) in units {
-        for _ in 0..*n {
-            list.push(UnitInstance { config_id: id.to_string(), hp: assets.unit(id).unwrap().stats.hp });
-        }
-    }
-    let id = state.ids.army();
-    let entry = state.ids.entry();
-    state.tile_mut(coord).unwrap().armies.push(Army {
-        id,
-        owner,
-        index: 9,
-        units: list,
-        supply_stock: 50,
-        entry_order: entry,
-        title: String::new(),
-    });
+    h.hp = stats(&h, &a).hp;
+    let id = h.id;
+    s.tile_mut(ARENA).unwrap().heroes.push(h);
     id
 }
 
-#[test]
-fn assets_are_valid_and_decks_have_twelve_cards() {
+/// Two players and an empty tile to fight on.
+fn arena() -> GameState {
+    let mut s = new_game(&["mole_guild", "zombie_fungus"], 5);
+    let t = s.tile_mut(ARENA).unwrap();
+    t.heroes.clear();
+    t.ruin = None;
+    s
+}
+
+const P0: Side = Side::Player(0);
+const P1: Side = Side::Player(1);
+
+fn duel(s: &GameState) -> &Duel {
+    s.combat.as_ref().unwrap().duel.as_ref().unwrap()
+}
+
+fn fx(s: &GameState, h: u64, e: Effect) -> i32 {
+    duel(s).fighters.iter().find(|f| f.hero == h).unwrap().effects.get(e)
+}
+
+fn set_fx(s: &mut GameState, h: u64, e: Effect, n: i32) {
+    let d = s.combat.as_mut().unwrap().duel.as_mut().unwrap();
+    d.fighters.iter_mut().find(|f| f.hero == h).unwrap().effects.add(e, n);
+}
+
+fn hp(s: &GameState, h: u64) -> i32 {
+    s.hero(h).unwrap().hp
+}
+
+fn plan(s: &GameState, h: u64, name: &str, targets: &[u64]) -> PlannedAction {
     let a = assets();
-    assert_eq!(a.factions.len(), 4);
+    let hero = s.hero(h).unwrap();
+    let source = rexsilvae_shared::combat::available_actions(hero, &a).into_iter().find(|(_, x)| x.name == name).unwrap_or_else(|| panic!("no action {name}")).0;
+    PlannedAction { source, targets: targets.to_vec(), repair: None }
+}
+
+fn order(s: &mut GameState, h: u64, name: &str, targets: &[u64]) {
+    let p = plan(s, h, name, targets);
+    submit(s, h, Order::Act { actions: vec![p] });
+}
+
+fn submit(s: &mut GameState, h: u64, o: Order) {
+    let side = s.hero(h).unwrap().owner;
+    let p = s.controller_of(side).unwrap();
+    s.submit_order(p, h, o, &assets()).unwrap();
+}
+
+/// Make every wheel of the pending strike land (or miss), then resolve it.
+fn strike(s: &mut GameState, win: bool) {
+    let by = {
+        let st = s.combat.as_mut().unwrap().duel.as_mut().unwrap().strike.as_mut().expect("a strike is pending");
+        for (r, spun) in st.rolls.iter_mut().zip(&mut st.spun) {
+            r.field = if win { 0 } else { r.hits };
+            *spun = true;
+        }
+        st.by_player
+    };
+    s.resolve_strike(by, &assets()).unwrap();
+}
+
+// Economy
+
+#[test]
+fn heroes_gather_what_has_piled_up() {
+    let a = assets();
+    let mut s = new_game(&["mole_guild", "cat_republic"], 3);
+    // An unvisited tile keeps producing.
+    let far = s.tiles.values().find(|t| t.heroes.is_empty() && !t.nodes.is_empty()).unwrap().clone();
+    let made = a.production(&far.nodes);
+    for _ in 0..3 {
+        pass_all(&mut s, &a);
+    }
+    assert_eq!(s.round, 4);
+    assert_eq!(s.tile(far.coord).unwrap().stock, made.scaled(3 + a.rules.economy.starting_rounds));
+    // Someone who ends the round there takes everything.
+    let hero = targeting::own_heroes(&s.tiles, 0)[0];
+    let i = s.tile(hero.1).unwrap().heroes.iter().position(|h| h.id == hero.0).unwrap();
+    let h = s.tile_mut(hero.1).unwrap().heroes.remove(i);
+    s.tile_mut(far.coord).unwrap().heroes.push(h);
+    let before = s.players[0].resources.clone();
+    let expected = s.income_report(0, &a).income;
+    pass_all(&mut s, &a);
+    let after = &s.players[0].resources;
+    assert_eq!(after.food - before.food, expected.food);
+    assert!(expected.food >= 4 * made.food);
+    assert!(s.tile(far.coord).unwrap().stock.is_empty());
+}
+
+#[test]
+fn the_whole_map_is_visible_and_ordinary_tiles_are_unguarded() {
+    let s = new_game(&["raccoons", "cat_republic"], 7);
+    let v = s.view_for(0, &assets(), &[true, true]);
+    assert_eq!(v.tiles.len(), 37);
+    assert!(v.tiles.values().all(|t| !t.config_id.is_empty()));
+    for t in v.tiles.values().filter(|t| t.coord != HexCoord::CENTER && t.palace_of.is_none()) {
+        assert!(t.heroes.is_empty());
+    }
+}
+
+#[test]
+fn march_cards_move_heroes_anywhere_in_reach() {
+    let mut s = new_game(&["raccoons", "mole_guild"], 4);
+    let (hero, home) = targeting::own_heroes(&s.tiles, 0)[0];
+    let uid = give(&mut s, 0, "march");
+    rich(&mut s, 0);
+    let to = targeting::move_destinations(&s.tiles, hero, 2).into_iter().find(|c| c.distance(home) == 2).unwrap();
+    play(&mut s, 0, PlayAction { card_uid: uid, hero: Some(hero), tile: Some(to), ..Default::default() });
+    assert_eq!(s.find_hero_tile(hero), Some(to));
+}
+
+#[test]
+fn exploring_a_ruin_wakes_guards_and_enriches_the_tile() {
+    let a = assets();
+    let mut s = new_game(&["raccoons", "mole_guild"], 11);
+    rich(&mut s, 0);
+    let uid = give(&mut s, 0, "search_the_ruins");
+    let ruin = s.tiles.values().find(|t| t.ruin.is_some()).unwrap().coord;
+    // No hero there yet.
+    let act = PlayAction { card_uid: uid, tile: Some(ruin), ..Default::default() };
+    assert!(s.submit_turn(0, TurnAction::Play(act.clone()), &a).is_err());
+    let mut h = new_hero(&a, "rogue", P0, 2, &mut s.ids);
+    h.hp = 8;
+    s.tile_mut(ruin).unwrap().heroes.push(h);
+    let before = s.tile(ruin).unwrap().clone();
+    play(&mut s, 0, act);
+    let t = s.tile(ruin).unwrap();
+    assert!(t.sides().contains(&Side::Neutral));
+    assert!(t.nodes.len() > before.nodes.len());
+    assert!(t.stock.total() > before.stock.total());
+    assert!(!t.loot.is_empty());
+    assert!(s.players[0].pending_event.is_some());
+    assert!(targeting::tile_targets(&s.tiles, 0, TileTarget::Ruin, None, 1).is_empty(), "a ruin is explored once");
+}
+
+// Market and items
+
+#[test]
+fn the_market_is_one_mixed_deck() {
+    let s = new_game(&["raccoons", "mole_guild"], 1);
+    let all: Vec<&MarketCard> = s.market.deck.iter().chain(&s.market.hand).collect();
+    for kind in CardKind::ALL {
+        assert!(all.iter().any(|c| c.kind == kind), "{kind:?}");
+    }
+    assert_eq!(s.market.hand.len(), assets().rules.market.hand);
+}
+
+#[test]
+fn two_buyers_roll_for_a_card_and_both_slots_stay_valid() {
+    let a = assets();
+    let mut s = new_game(&["raccoons", "mole_guild", "cat_republic"], 5);
+    s.market.hand[0] = MarketCard { kind: CardKind::Item, id: "mace".into() };
+    s.market.hand[1] = MarketCard { kind: CardKind::Hero, id: "paladin".into() };
+    for (p, index) in [(0, 0), (1, 0), (2, 1)] {
+        rich(&mut s, p);
+        let uid = give(&mut s, p, "trade_caravan");
+        let market = Some(MarketPick { index, card: s.market.hand[index].clone() });
+        s.submit_turn(p, TurnAction::Play(PlayAction { card_uid: uid, market, ..Default::default() }), &a).unwrap();
+    }
+    let maces = (0..2).map(|p| s.players[p].stash.iter().filter(|i| i.config_id == "mace").count()).sum::<usize>();
+    assert_eq!(maces, 1, "exactly one player bought the mace");
+    assert_eq!(targeting::own_heroes(&s.tiles, 2).len(), 2, "the paladin starts at home");
+    assert!(s.players[2].discard.iter().any(|c| c.config_id == "propaganda_pamphlet"), "the cats protest");
+    assert_eq!(s.market.hand.len(), a.rules.market.hand - 2);
+}
+
+#[test]
+fn items_respect_class_and_slots() {
+    let a = assets();
+    let mut s = arena();
+    let paladin = place(&mut s, P0, "paladin", &["mace"]);
+    let rogue = place(&mut s, P0, "rogue", &[]);
+    let hammer = new_item(&a, "hammer", &mut s.ids);
+    let mace = new_item(&a, "mace", &mut s.ids);
+    let (h, m) = (hammer.uid, mace.uid);
+    s.players[0].stash.extend([hammer, mace]);
+    assert!(s.move_item(0, h, Some(paladin), &a).is_err(), "only a berserk swings the hammer");
+    assert!(s.move_item(1, m, Some(paladin), &a).is_err(), "not your item");
+    s.move_item(0, m, Some(paladin), &a).unwrap();
+    assert_eq!(s.hero(paladin).unwrap().items.len(), 1, "the old mace was swapped out");
+    assert_eq!(s.players[0].stash.len(), 2);
+    for _ in 0..4 {
+        let i = new_item(&a, "bandage", &mut s.ids);
+        let uid = i.uid;
+        s.players[0].stash.push(i);
+        s.move_item(0, uid, Some(rogue), &a).unwrap();
+    }
+    assert_eq!(s.hero(rogue).unwrap().items.len(), Slot::Utility.capacity());
+    // Armor raises the maximum; taking it off lowers HP again.
+    let leather = new_item(&a, "leather_armor", &mut s.ids);
+    let l = leather.uid;
+    s.players[0].stash.push(leather);
+    s.move_item(0, l, Some(rogue), &a).unwrap();
+    assert_eq!(stats(s.hero(rogue).unwrap(), &a).hp, 10);
+    s.hero_mut(rogue).unwrap().hp = 10;
+    s.move_item(0, l, None, &a).unwrap();
+    assert_eq!(hp(&s, rogue), 8);
+}
+
+// Combat
+
+#[test]
+fn heroes_act_by_initiative_and_orders_stay_secret() {
+    let mut s = arena();
+    let slow = place(&mut s, P0, "paladin", &["mace"]);
+    let fast = place(&mut s, P1, "berserk", &["axe"]);
+    s.begin_combat(&assets());
+    assert_eq!(duel(&s).queue, vec![fast, slow]);
+    order(&mut s, slow, "Blunt Force", &[fast]);
+    let theirs = |s: &GameState| s.view_for(1, &assets(), &[true, true]).combat.unwrap().fighters.iter().find(|f| f.hero == slow).unwrap().order.clone();
+    assert!(theirs(&s).is_none());
+    order(&mut s, fast, "Slice", &[slow]);
+    assert!(theirs(&s).is_some(), "an attacked hero shows its order");
+}
+
+#[test]
+fn kukri_wounds_and_uses_durability() {
+    let mut s = arena();
+    let doc = place(&mut s, P0, "plague_doctor", &["rusty_kukri"]);
+    let foe = place(&mut s, P1, "berserk", &[]);
+    s.begin_combat(&assets());
+    order(&mut s, doc, "Slice", &[foe]);
+    submit(&mut s, foe, Order::Wait);
+    let rolls = duel(&s).strike.as_ref().unwrap().rolls.clone();
+    assert_eq!((rolls[0].hits, rolls[0].blanks), (2, 2));
+    assert_eq!((rolls[1].effect, rolls[1].hits, rolls[1].blanks), (Some(Effect::Infection), 3, 8));
+    strike(&mut s, true);
+    // 3 damage, then 2 bleeding + 1 infection at the end of the round.
+    assert_eq!(hp(&s, foe), 12 - 3 - 3);
+    assert_eq!(fx(&s, foe, Effect::Bleeding), 2);
+    assert_eq!(fx(&s, foe, Effect::Infection), 2, "untreated infection grows");
+    assert_eq!(s.hero(doc).unwrap().items[0].uses, 4);
+}
+
+#[test]
+fn a_miss_does_nothing() {
+    let mut s = arena();
+    let a = place(&mut s, P0, "berserk", &["axe"]);
+    let b = place(&mut s, P1, "berserk", &[]);
+    s.begin_combat(&assets());
+    order(&mut s, a, "Dice", &[b]);
+    submit(&mut s, b, Order::Wait);
+    strike(&mut s, false);
+    assert_eq!((hp(&s, b), fx(&s, b, Effect::Bleeding)), (12, 0));
+}
+
+#[test]
+fn effects_change_the_wheel() {
+    let mut s = arena();
+    let a = place(&mut s, P0, "berserk", &["axe"]);
+    let b = place(&mut s, P1, "berserk", &[]);
+    s.begin_combat(&assets());
+    set_fx(&mut s, a, Effect::Oily, 2);
+    set_fx(&mut s, a, Effect::Stunned, 1);
+    set_fx(&mut s, a, Effect::Curse, 3);
+    set_fx(&mut s, a, Effect::Strength, 2);
+    set_fx(&mut s, b, Effect::Marked, 2);
+    order(&mut s, a, "Slice", &[b]);
+    submit(&mut s, b, Order::Wait);
+    let r = duel(&s).strike.as_ref().unwrap().rolls[0].clone();
+    assert_eq!((r.hits, r.blanks), (6, 4 + 2 + 1 + 2 - 2));
+    strike(&mut s, true);
+    assert_eq!(hp(&s, b), 12 - 7, "strength adds to the damage");
+    // Fading at the end of the round; oil stays until burned.
+    let left = [Effect::Oily, Effect::Stunned, Effect::Curse, Effect::Strength].map(|e| fx(&s, a, e));
+    assert_eq!(left, [2, 0, 2, 1]);
+    assert_eq!(fx(&s, b, Effect::Marked), 1);
+}
+
+#[test]
+fn fire_burns_oil_for_double_damage() {
+    let mut s = arena();
+    let a = place(&mut s, P0, "pyromaniac", &["soldering_iron"]);
+    let b = place(&mut s, P1, "berserk", &[]);
+    s.begin_combat(&assets());
+    set_fx(&mut s, b, Effect::Oily, 3);
+    order(&mut s, a, "Burn", &[b]);
+    submit(&mut s, b, Order::Wait);
+    strike(&mut s, true);
+    assert_eq!((hp(&s, b), fx(&s, b, Effect::Oily)), (6, 0));
+}
+
+#[test]
+fn a_pyromaniac_cools_down_twice_as_fast() {
+    let mut s = arena();
+    let a = place(&mut s, P0, "pyromaniac", &["soldering_iron"]);
+    let b = place(&mut s, P1, "berserk", &[]);
+    s.begin_combat(&assets());
+    order(&mut s, a, "Heat Up", &[]);
+    submit(&mut s, b, Order::Wait);
+    assert_eq!(fx(&s, a, Effect::Strength), 3);
+}
+
+#[test]
+fn body_guard_takes_the_hit_and_retaliates() {
+    let mut s = arena();
+    let paladin = place(&mut s, P0, "paladin", &[]);
+    let rogue = place(&mut s, P0, "rogue", &[]);
+    let foe = place(&mut s, P1, "berserk", &["axe"]);
+    s.begin_combat(&assets());
+    // The berserk is faster, yet the guard already stands.
+    order(&mut s, paladin, "Body Guard", &[rogue]);
+    submit(&mut s, rogue, Order::Wait);
+    order(&mut s, foe, "Slice", &[rogue]);
+    strike(&mut s, true);
+    assert_eq!((hp(&s, rogue), hp(&s, paladin), hp(&s, foe)), (8, 14 - 5, 12 - 2));
+}
+
+#[test]
+fn thrown_daggers_ignore_retaliation() {
+    let mut s = arena();
+    let rogue = place(&mut s, P0, "rogue", &["dagger_set"]);
+    let paladin = place(&mut s, P1, "paladin", &["scutum_shield"]);
+    s.begin_combat(&assets());
+    order(&mut s, rogue, "Throw", &[paladin]);
+    order(&mut s, paladin, "Brace", &[]);
+    strike(&mut s, true);
+    assert_eq!((hp(&s, rogue), hp(&s, paladin)), (8, 14), "5 defense soak 3 damage");
+    assert_eq!(fx(&s, paladin, Effect::Defense), 0, "defense is gone after the round");
+    order(&mut s, rogue, "Double Trouble", &[paladin]);
+    order(&mut s, paladin, "Brace", &[]);
+    strike(&mut s, true);
+    assert_eq!(hp(&s, rogue), 6);
+}
+
+#[test]
+fn grabbing_the_blade_parries_but_a_hammer_breaks_through() {
+    let mut s = arena();
+    let a = place(&mut s, P0, "berserk", &["hammer"]);
+    let b = place(&mut s, P1, "berserk", &[]);
+    let c = place(&mut s, P0, "paladin", &["mace"]);
+    s.begin_combat(&assets());
+    submit(&mut s, a, Order::Wait);
+    order(&mut s, b, "Grab the Blade", &[]);
+    order(&mut s, c, "Blunt Force", &[b]);
+    strike(&mut s, true);
+    assert_eq!((hp(&s, b), hp(&s, c)), (12 - 5, 14 - 3));
+    assert_eq!((fx(&s, b, Effect::Daze), fx(&s, c, Effect::Daze)), (0, 1), "the attacker is dazed, minus one at round end");
+    order(&mut s, a, "Blunt Force", &[b]);
+    order(&mut s, b, "Grab the Blade", &[]);
+    submit(&mut s, c, Order::Wait);
+    strike(&mut s, true);
+    assert_eq!(hp(&s, b), 7 - 4);
+}
+
+#[test]
+fn resisted_bleeding_gets_its_own_wheel() {
+    let mut s = arena();
+    let a = place(&mut s, P0, "berserk", &["axe"]);
+    let b = place(&mut s, P1, "paladin", &[]);
+    s.begin_combat(&assets());
+    order(&mut s, a, "Dice", &[b]);
+    submit(&mut s, b, Order::Wait);
+    let r = &duel(&s).strike.as_ref().unwrap().rolls;
+    assert_eq!((r[1].effect, r[1].hits, r[1].blanks), (Some(Effect::Bleeding), 3, 4 + 2));
+}
+
+#[test]
+fn lethal_hits_must_go_to_an_item_but_bleeding_cannot() {
+    let a = assets();
+    let mut s = arena();
+    let foe = place(&mut s, P0, "berserk", &["axe"]);
+    let hero = place(&mut s, P1, "berserk", &["chain_armor", "bandage"]);
+    s.hero_mut(hero).unwrap().hp = 3;
+    s.begin_combat(&a);
+    order(&mut s, foe, "Slice", &[hero]);
+    submit(&mut s, hero, Order::Wait);
+    strike(&mut s, true);
+    assert_eq!(duel(&s).step, DuelStep::Absorb);
+    let armor = s.hero(hero).unwrap().items[0].uid;
+    assert!(s.absorb_hit(0, armor, &a).is_err(), "the defender chooses");
+    s.absorb_hit(1, armor, &a).unwrap();
+    assert_eq!((hp(&s, hero), s.hero(hero).unwrap().items[0].uses), (3, 7));
+    set_fx(&mut s, hero, Effect::Bleeding, 3);
+    submit(&mut s, foe, Order::Wait);
+    submit(&mut s, hero, Order::Wait);
+    assert!(s.hero(hero).is_none(), "bled to death");
+    assert_eq!(s.phase, Phase::Turn, "the battle is over");
+    assert!(s.players[0].stash.iter().any(|i| i.uid == armor), "the winner loots the armor");
+}
+
+#[test]
+fn broken_items_are_useless_until_repaired() {
+    let a = assets();
+    let mut s = arena();
+    let hero = place(&mut s, P0, "berserk", &["axe", "leather_armor", "large_toolbox"]);
+    let foe = place(&mut s, P1, "berserk", &[]);
+    for i in &mut s.hero_mut(hero).unwrap().items[..2] {
+        i.uses = 0;
+    }
+    assert_eq!(stats(s.hero(hero).unwrap(), &a).hp, 12, "no bonus from broken leather");
+    s.begin_combat(&a);
+    let axe = s.hero(hero).unwrap().items[0].uid;
+    let broken = PlannedAction { source: ActionSource::Item { uid: axe, index: 0 }, targets: vec![foe], repair: None };
+    assert!(s.submit_order(0, hero, Order::Act { actions: vec![broken] }, &a).is_err());
+    let fix = PlannedAction { repair: Some(axe), ..plan(&s, hero, "Proper Repair", &[hero]) };
+    submit(&mut s, hero, Order::Act { actions: vec![fix] });
+    submit(&mut s, foe, Order::Wait);
+    assert_eq!(s.hero(hero).unwrap().items[0].uses, 5);
+}
+
+#[test]
+fn only_quick_items_allow_a_second_action() {
+    let a = assets();
+    let mut s = arena();
+    let hero = place(&mut s, P0, "paladin", &["mace", "small_shield"]);
+    let foe = place(&mut s, P1, "berserk", &["axe"]);
+    s.begin_combat(&a);
+    let (hit, pray, block) = (plan(&s, hero, "Blunt Force", &[foe]), plan(&s, hero, "Pray", &[hero]), plan(&s, hero, "Quick Block", &[]));
+    assert!(s.submit_order(0, hero, Order::Act { actions: vec![hit.clone(), pray] }, &a).is_err());
+    submit(&mut s, hero, Order::Act { actions: vec![block, hit] });
+    order(&mut s, foe, "Slice", &[hero]);
+    strike(&mut s, true); // the faster axe: 5 damage, 2 blocked
+    assert_eq!(hp(&s, hero), 14 - 3);
+    strike(&mut s, true); // the mace still follows
+    assert_eq!(hp(&s, foe), 12 - 5);
+}
+
+#[test]
+fn retreat_opens_after_three_rounds_and_gathers_nothing() {
+    let a = assets();
+    let mut s = arena();
+    let x = place(&mut s, P0, "paladin", &[]);
+    let y = place(&mut s, P1, "paladin", &[]);
+    s.begin_combat(&a);
+    let to = targeting::retreat_targets(&s.tiles, P0, ARENA)[0];
+    for _ in 0..3 {
+        assert!(s.submit_order(0, x, Order::Retreat { to }, &a).is_err());
+        submit(&mut s, x, Order::Wait);
+        submit(&mut s, y, Order::Wait);
+    }
+    let stock = s.tile(to).unwrap().stock.clone();
+    submit(&mut s, y, Order::Wait);
+    submit(&mut s, x, Order::Retreat { to });
+    assert_eq!(s.phase, Phase::Turn);
+    assert_eq!(s.find_hero_tile(x), Some(to));
+    assert!(s.tile(to).unwrap().stock.total() >= stock.total(), "nothing was gathered there");
+    assert!(s.tile(ARENA).unwrap().stock.is_empty(), "the winner gathered the arena");
+}
+
+#[test]
+fn acid_and_hemorrhage_pay_off_bleeding() {
+    let mut s = arena();
+    let rogue = place(&mut s, P0, "rogue", &["bottle_of_acid"]);
+    let cultist = place(&mut s, P0, "blood_occultist", &[]);
+    let foe = place(&mut s, P1, "cave_bear", &[]);
+    s.hero_mut(cultist).unwrap().hp = 2;
+    s.begin_combat(&assets());
+    set_fx(&mut s, foe, Effect::Bleeding, 2);
+    order(&mut s, cultist, "Hemorrhage", &[foe]);
+    order(&mut s, rogue, "Into the Wound", &[foe]);
+    submit(&mut s, foe, Order::Wait);
+    // Equal initiative: the bear waits first, then the two in order of arrival.
+    while s.combat.as_ref().and_then(|c| c.duel.as_ref()).is_some_and(|d| d.strike.is_some()) {
+        strike(&mut s, true);
+    }
+    assert_eq!(hp(&s, foe), 18 - 6, "acid removed the bleeding before the occultist struck");
+    assert_eq!(hp(&s, cultist), 2);
+    set_fx(&mut s, foe, Effect::Bleeding, 3);
+    order(&mut s, cultist, "Hemorrhage", &[foe]);
+    submit(&mut s, rogue, Order::Wait);
+    submit(&mut s, foe, Order::Wait);
+    strike(&mut s, true);
+    assert_eq!(hp(&s, foe), 12 - 6 - 3);
+    assert_eq!(hp(&s, cultist), 2 + 3);
+}
+
+#[test]
+fn regeneration_and_meditation_heal() {
+    let mut s = arena();
+    let a = place(&mut s, P0, "berserk", &["meditation_book"]);
+    let b = place(&mut s, P0, "paladin", &["healing_herbs"]);
+    let c = place(&mut s, P1, "paladin", &[]);
+    s.hero_mut(a).unwrap().hp = 1;
+    s.begin_combat(&assets());
+    set_fx(&mut s, a, Effect::Strength, 3);
+    order(&mut s, a, "Breathe", &[]);
+    order(&mut s, b, "Chew", &[a]);
+    submit(&mut s, c, Order::Wait);
+    assert_eq!(hp(&s, a), 1 + 6 + 3);
+    assert_eq!((fx(&s, a, Effect::Regeneration), fx(&s, a, Effect::Stunned)), (2, 1));
+}
+
+#[test]
+fn neutral_controller_is_never_the_opponent() {
+    let mut s = arena();
+    place(&mut s, Side::Neutral, "grey_wolf", &[]);
+    place(&mut s, P1, "paladin", &[]);
+    s.begin_combat(&assets());
+    assert_eq!(duel(&s).neutral_controller, Some(0));
+}
+
+#[test]
+fn three_way_gauntlet_leaves_one_side() {
+    let a = assets();
+    let mut s = new_game(&["raccoons", "mole_guild", "zombie_fungus"], 33);
+    s.tile_mut(ARENA).unwrap().ruin = None;
+    for p in 0..3 {
+        place(&mut s, Side::Player(p), "berserk", &["axe"]);
+    }
+    s.begin_combat(&a);
+    assert_eq!((duel(&s).champion, duel(&s).challenger), (P1, Side::Player(2)), "latest entrants fight first");
+    assert_eq!(duel(&s).remaining, vec![P0]);
+    run_combat(&mut s, &a);
+    assert!(s.tile(ARENA).unwrap().sides().len() <= 1);
+    assert_eq!((s.phase, s.round), (Phase::Turn, 2));
+}
+
+#[test]
+fn a_player_without_heroes_gets_a_new_one() {
+    let a = assets();
+    let mut s = new_game(&["raccoons", "mole_guild"], 2);
+    for t in s.tiles.values_mut() {
+        t.heroes.retain(|h| h.owner != P0);
+    }
+    pass_all(&mut s, &a);
+    let heroes = targeting::own_heroes(&s.tiles, 0);
+    assert_eq!(heroes.len(), 1);
+    let h = s.hero(heroes[0].0).unwrap();
+    assert_eq!(h.config_id, s.players[0].class);
+    assert_eq!(h.items.len(), 5);
+}
+
+#[test]
+fn holding_the_center_scores_and_wins() {
+    let a = assets();
+    let mut s = new_game(&["raccoons", "mole_guild"], 44);
+    s.settings.win_points = 2;
+    for _ in 0..2 {
+        // Clear any Coalition so only the scoring is tested.
+        s.tile_mut(HexCoord::CENTER).unwrap().heroes.clear();
+        let h = new_hero(&a, "paladin", P0, 5, &mut s.ids);
+        s.tile_mut(HexCoord::CENTER).unwrap().heroes.push(h);
+        s.finish_round(&a);
+    }
+    assert_eq!((s.winner, s.phase), (Some(0), Phase::Finished));
+}
+
+#[test]
+fn saves_round_trip_in_every_combat_step() {
+    let a = assets();
+    let dir = std::env::temp_dir().join(format!("rex_state_test_{}", std::process::id()));
+    let path = dir.join("lobby.toml");
+    let check = |s: &GameState| {
+        s.save_file(&path).unwrap();
+        assert_eq!(&GameState::load_file(&path).unwrap(), s);
+    };
+    let mut s = new_game(&["raccoons", "cat_republic"], 99);
+    s.players[1].submitted = Some(TurnAction::Pass);
+    check(&s);
+    let mut s = arena();
+    let foe = place(&mut s, P0, "plague_doctor", &["rusty_kukri"]);
+    let hero = place(&mut s, P1, "paladin", &["mace", "bandage"]);
+    s.hero_mut(hero).unwrap().hp = 1;
+    s.begin_combat(&a);
+    check(&s);
+    order(&mut s, foe, "Slice", &[hero]);
+    check(&s);
+    order(&mut s, hero, "Blunt Force", &[foe]);
+    assert_eq!(duel(&s).step, DuelStep::Spin);
+    check(&s);
+    strike(&mut s, true);
+    assert_eq!(duel(&s).step, DuelStep::Absorb);
+    check(&s);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn starting_decks_have_twelve_cards_with_enough_movement() {
+    let a = assets();
     for (id, f) in &a.factions {
         assert_eq!(f.starting_deck.cards.values().sum::<i32>(), 12, "{id}");
+        let moves: i32 = f.starting_deck.cards.iter().filter(|(c, _)| a.card(c).unwrap().parsed.effect.move_tiles.is_some()).map(|(_, n)| n).sum();
+        assert!(moves >= 4, "{id}");
     }
-    assert!(a.action_cards.len() >= 30);
     for e in a.events.values() {
         assert!(e.options.iter().any(|o| o.cost.is_empty()), "{} needs a free option", e.required.title);
     }
 }
 
 #[test]
-fn new_game_deals_hands_and_hides_unexplored_tiles() {
+fn bots_play_whole_games() {
     let a = assets();
-    let s = new_game(&a, &["raccoons", "cat_republic"], 7);
-    let v0 = s.view_for(0, &a, &[true, true]);
-    assert_eq!(v0.me.hand.len(), 5);
-    assert_eq!(s.players[0].resources.ap, 2, "raccoon palace gives 2 AP");
-    assert_eq!(s.players[1].resources.ap, 1, "cats get 1 AP");
-    let hidden = v0.tiles.values().filter(|t| t.state == TileState::FaceDown).all(|t| t.armies.is_empty() && t.nodes.is_empty());
-    assert!(hidden);
-    assert!(s.tiles.values().any(|t| t.state == TileState::FaceDown && !t.nodes.is_empty()), "server keeps contents");
-}
-
-#[test]
-fn passing_round_gives_income_and_new_hand() {
-    let a = assets();
-    let mut s = new_game(&a, &["mole_guild", "zombie_fungus"], 3);
-    let metal_before = s.players[0].resources.metal;
-    s.players[0].resources.ap = 0;
-    pass_all(&mut s, &a);
-    assert_eq!(s.round, 2);
-    assert_eq!(s.phase, Phase::Turn);
-    assert_eq!(s.players[0].resources.ap, 3, "AP refreshed from palace");
-    assert!(s.players[0].resources.metal >= metal_before + 2 + 2, "palace + two iron seams");
-    assert_eq!(s.players[0].hand.len(), 5);
-}
-
-#[test]
-fn explore_creates_event_and_option_resolves() {
-    let a = assets();
-    let mut s = new_game(&a, &["raccoons", "mole_guild"], 11);
-    let uid = give(&mut s, 0, "scout_the_woods");
-    let targets = targeting::explore_targets(&s.tiles, 0, 1);
-    assert!(!targets.is_empty());
-    // Illegal target is rejected immediately.
-    let far = HexCoord::new(0, 0);
-    let bad = PlayAction { card_uid: uid, tile: Some(far), ..Default::default() };
-    assert!(s.submit_turn(0, TurnAction::Play(bad), &a).is_err());
-
-    let good = PlayAction { card_uid: uid, tile: Some(targets[0]), ..Default::default() };
-    s.submit_turn(0, TurnAction::Play(good), &a).unwrap();
-    s.submit_turn(1, TurnAction::Pass, &a).unwrap();
-    assert_eq!(s.tile(targets[0]).unwrap().state, TileState::Revealed);
-    let pending = s.players[0].pending_event.clone().expect("event pending");
-    // Can't act until the event is resolved.
-    assert!(s.submit_turn(0, TurnAction::Pass, &a).is_err());
-    let ev = &a.events[&pending.event_id];
-    let free = ev.options.iter().position(|o| o.cost.is_empty()).unwrap();
-    s.choose_event_option(0, free, &a).unwrap();
-    assert!(s.players[0].pending_event.is_none());
-}
-
-#[test]
-fn market_dice_off_has_one_winner() {
-    let a = assets();
-    let mut s = new_game(&a, &["raccoons", "mole_guild"], 5);
-    let card = s.market.hand(CardKind::Action)[0].clone();
-    for p in 0..2 {
-        s.players[p].resources.food = 50;
-        s.players[p].resources.wood = 50;
-        s.players[p].resources.metal = 50;
-        s.players[p].resources.steel = 50;
-        s.players[p].resources.salt = 50;
-        let uid = give(&mut s, p, "trade_caravan");
-        let pick = MarketPick { kind: CardKind::Action, index: 0, card_id: card.clone() };
-        s.submit_turn(p, TurnAction::Play(PlayAction { card_uid: uid, market: Some(pick), ..Default::default() }), &a).unwrap();
-    }
-    let owners: usize = (0..2).filter(|p| s.players[*p].discard.iter().any(|c| c.config_id == card)).count();
-    assert_eq!(owners, 1, "exactly one player bought the contested card");
-}
-
-#[test]
-fn cat_military_cards_clog_the_deck() {
-    let a = assets();
-    let mut s = new_game(&a, &["cat_republic", "raccoons"], 9);
-    s.players[0].resources.food = 20;
-    s.players[0].resources.ap = 5;
-    let uid = give(&mut s, 0, "march");
-    let army = army_of(&s, 0);
-    // Start tiles border only face-down tiles: reveal one neighbour first.
-    let home = s.find_army_tile(army).unwrap();
-    let next = home.neighbors().into_iter().find(|n| s.tile(*n).is_some()).unwrap();
-    s.tile_mut(next).unwrap().state = TileState::Revealed;
-    let dest = targeting::move_destinations(&s.tiles, army, 2);
-    assert_eq!(dest, vec![next]);
-    let a1 = PlayAction { card_uid: uid, army: Some(army), tile: Some(dest[0]), ..Default::default() };
-    s.submit_turn(0, TurnAction::Play(a1), &a).unwrap();
-    s.submit_turn(1, TurnAction::Pass, &a).unwrap();
-    let pamphlets = s.players[0].discard.iter().filter(|c| c.config_id == "propaganda_pamphlet").count();
-    assert_eq!(pamphlets, 2);
-}
-
-fn combat_setup(a: &AssetPack) -> (GameState, HexCoord) {
-    let mut s = new_game(a, &["raccoons", "mole_guild"], 21);
-    // Reveal a tile and clear it for a controlled fight.
-    let coord = HexCoord::new(1, -1);
-    let t = s.tile_mut(coord).unwrap();
-    t.state = TileState::Revealed;
-    t.armies.clear();
-    (s, coord)
-}
-
-#[test]
-fn attack_vs_defense_retaliates_and_ambush_suppresses_it() {
-    let a = assets();
-    for (attack_kind, expect_retaliation) in [("attack", true), ("ambush", false)] {
-        let (mut s, coord) = combat_setup(&a);
-        let defender = place_army(&mut s, Side::Player(0), coord, &[("rat_militia", 3)], &a);
-        let attacker = place_army(&mut s, Side::Player(1), coord, &[("rat_militia", 3)], &a);
-        s.begin_combat(&a);
-        let d = s.combat.as_ref().unwrap().duel.as_ref().unwrap();
-        assert_eq!(d.champion, Side::Player(0), "earlier entrant defends");
-        s.submit_strategy(0, defender, Strategy::Defense, &a).unwrap();
-        let strat = if attack_kind == "attack" { Strategy::Attack { target: defender } } else { Strategy::Ambush { target: defender } };
-        s.submit_strategy(1, attacker, strat, &a).unwrap();
-        // Resolve the first strike manually and inspect the history.
-        let mut guard = 0;
-        while s.combat.as_ref().and_then(|c| c.duel.as_ref()).is_some_and(|d| d.step == DuelStep::AssignHits) {
-            guard += 1;
-            assert!(guard < 10);
-            let p = s.combat.as_ref().unwrap().duel.as_ref().unwrap().pending.clone().unwrap();
-            let t = s.army(p.target).unwrap().clone();
-            spin_all(&mut s);
-            s.assign_hits(p.by_player, auto_assign(&t, &p, &a), &a).unwrap();
-        }
-        let hist = &s.combat.as_ref().unwrap().history;
-        let retaliated = hist.iter().any(|h| h.retaliation);
-        assert_eq!(retaliated, expect_retaliation, "{attack_kind}");
-    }
-}
-
-#[test]
-fn ranged_cannot_be_hit_behind_melee() {
-    let a = assets();
-    let (mut s, coord) = combat_setup(&a);
-    let defender = place_army(&mut s, Side::Player(0), coord, &[("hedgehog_pikes", 1), ("sparrow_slingers", 1)], &a);
-    let attacker = place_army(&mut s, Side::Player(1), coord, &[("boar_chargers", 3)], &a);
-    s.begin_combat(&a);
-    s.submit_strategy(0, defender, Strategy::Attack { target: attacker }, &a).unwrap();
-    s.submit_strategy(1, attacker, Strategy::Attack { target: defender }, &a).unwrap();
-    // Find a strike by player 1 against the defender with melee damage > 0 and < total HP.
-    let mut checked = false;
-    let mut guard = 0;
-    while let Some(p) = s.combat.as_ref().and_then(|c| c.duel.as_ref()).and_then(|d| d.pending.clone()) {
-        guard += 1;
-        assert!(guard < 20);
-        let target = s.army(p.target).unwrap().clone();
-        spin_all(&mut s);
-        if p.target == defender && p.damage > 0 && !p.exposed {
-            let ranged_idx = target.units.iter().position(|u| u.config_id == "sparrow_slingers").unwrap();
-            let bad = HitAssignment { hits: vec![UnitHit { unit_index: ranged_idx, damage: 1 }] };
-            assert!(s.assign_hits(p.by_player, bad, &a).is_err());
-            checked = true;
-        }
-        s.assign_hits(p.by_player, auto_assign(&target, &p, &a), &a).unwrap();
-    }
-    // Rolls are random: the check runs whenever the boars rolled a non-lethal hit.
-    let _ = checked;
-}
-
-#[test]
-fn unaffordable_order_is_refused() {
-    let a = assets();
-    let (mut s, coord) = combat_setup(&a);
-    let defender = place_army(&mut s, Side::Player(0), coord, &[("rat_militia", 2)], &a);
-    let attacker = place_army(&mut s, Side::Player(1), coord, &[("boar_chargers", 2), ("badger_baggage", 1)], &a);
-    s.army_mut(attacker).unwrap().supply_stock = 0;
-    s.begin_combat(&a);
-    s.submit_strategy(0, defender, Strategy::Defense, &a).unwrap();
-    let err = s.submit_strategy(1, attacker, Strategy::Attack { target: defender }, &a).unwrap_err();
-    assert!(err.contains("not enough supply"), "{err}");
-    // Nothing was chosen for the player, who can now pick Regroup.
-    s.submit_strategy(1, attacker, Strategy::Regroup, &a).unwrap();
-    assert!(s.army(attacker).unwrap().supply_stock > 0, "regroup refilled supply");
-}
-
-#[test]
-fn neutral_controller_is_never_the_opponent() {
-    let a = assets();
-    let (mut s, coord) = combat_setup(&a);
-    place_army(&mut s, Side::Neutral, coord, &[("grey_wolf", 2)], &a);
-    place_army(&mut s, Side::Player(1), coord, &[("rat_militia", 2)], &a);
-    s.begin_combat(&a);
-    let d = s.combat.as_ref().unwrap().duel.as_ref().unwrap();
-    assert_eq!(d.neutral_controller, Some(0));
-}
-
-#[test]
-fn three_way_gauntlet_resolves_to_single_holder() {
-    let a = assets();
-    let mut s = new_game(&a, &["raccoons", "mole_guild", "zombie_fungus"], 33);
-    let coord = HexCoord::new(1, -1);
-    {
-        let t = s.tile_mut(coord).unwrap();
-        t.state = TileState::Revealed;
-        t.armies.clear();
-    }
-    place_army(&mut s, Side::Player(0), coord, &[("rat_militia", 2)], &a);
-    place_army(&mut s, Side::Player(1), coord, &[("rat_militia", 2)], &a);
-    place_army(&mut s, Side::Player(2), coord, &[("boar_chargers", 2)], &a);
-    s.begin_combat(&a);
-    let d = s.combat.as_ref().unwrap().duel.as_ref().unwrap();
-    assert_eq!((d.champion, d.challenger), (Side::Player(1), Side::Player(2)), "latest entrants fight first");
-    assert_eq!(d.remaining, vec![Side::Player(0)], "original owner fights last");
-    run_combat(&mut s, &a, |st, army, side| Strategy::Attack { target: first_enemy(st, army, side) });
-    let sides = s.tile(coord).unwrap().sides();
-    assert!(sides.len() <= 1, "one side holds the tile, got {sides:?}");
-    assert_eq!(s.phase, Phase::Turn);
-    assert_eq!(s.round, 2);
-}
-
-#[test]
-fn holding_the_center_scores_and_wins() {
-    let a = assets();
-    let mut s = new_game(&a, &["raccoons", "mole_guild"], 44);
-    s.settings.win_points = 2;
-    s.tile_mut(HexCoord::CENTER).unwrap().armies.clear();
-    place_army(&mut s, Side::Player(0), HexCoord::CENTER, &[("bear_juggernaut", 6), ("heron_quartermasters", 4)], &a);
-    for _ in 0..2 {
-        pass_all(&mut s, &a);
-        // The Coalition marches on a held center: fight it.
-        if s.phase == Phase::Combat {
-            run_combat(&mut s, &a, |st, army, side| Strategy::Attack { target: first_enemy(st, army, side) });
-        }
-    }
-    assert_eq!(s.players[0].win_points, 2);
-    assert_eq!(s.winner, Some(0));
-    assert_eq!(s.phase, Phase::Finished);
-}
-
-#[test]
-fn state_round_trips_through_toml() {
-    let a = assets();
-    let mut s = new_game(&a, &["raccoons", "cat_republic"], 99);
-    let uid = s.players[0].hand[0].uid;
-    s.players[1].submitted = Some(TurnAction::Pass);
-    let _ = uid;
-    let dir = std::env::temp_dir().join(format!("rex_state_test_{}", std::process::id()));
-    let path = dir.join("lobby.toml");
-    s.save_file(&path).unwrap();
-    let loaded = GameState::load_file(&path).unwrap();
-    assert_eq!(loaded, s);
-    std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
-fn many_random_rounds_never_panic() {
-    // Smoke test: four factions, each player plays the first affordable no-target
-    // card or passes; combats resolved with random-ish strategies.
-    let a = assets();
-    let mut s = new_game(&a, &["raccoons", "zombie_fungus", "cat_republic", "mole_guild"], 1234);
-    for _ in 0..200 {
-        if s.phase == Phase::Finished || s.round > 6 {
-            break;
-        }
-        match s.phase {
-            Phase::Turn => {
-                for p in s.active_players() {
-                    if s.players[p].submitted.is_some() {
-                        continue;
-                    }
-                    if let Some(ev) = s.players[p].pending_event.clone() {
-                        let opt = a.events[&ev.event_id].options.iter().position(|o| o.cost.is_empty()).unwrap();
-                        s.choose_event_option(p, opt, &a).unwrap();
-                        if s.phase != Phase::Turn {
-                            break;
-                        }
-                    }
-                    let hand = s.players[p].hand.clone();
-                    let mut played = false;
-                    for c in hand {
-                        let cfg = a.card(&c.config_id).unwrap();
-                        let needs = cfg.parsed.effect.targets();
-                        let mut act = PlayAction { card_uid: c.uid, ..Default::default() };
-                        if needs.market || needs.opponent || needs.cards.is_some() {
-                            continue;
-                        }
-                        if needs.army {
-                            act.army = targeting::own_armies(&s.tiles, p).first().map(|x| x.0);
-                        }
-                        if let Some(kind) = needs.tile {
-                            let reach = cfg.parsed.effect.move_tiles.or(cfg.parsed.effect.explore).unwrap_or(1);
-                            act.tile = targeting::tile_targets(&s.tiles, p, kind, act.army, reach, &a).first().copied();
-                        }
-                        if s.validate_play(p, &act, &a).is_ok() {
-                            s.submit_turn(p, TurnAction::Play(act), &a).unwrap();
-                            played = true;
-                            break;
-                        }
-                    }
-                    if !played && s.players[p].submitted.is_none() && s.players[p].pending_event.is_none() {
-                        s.submit_turn(p, TurnAction::Pass, &a).unwrap();
-                    }
-                    if s.phase != Phase::Turn {
-                        break;
-                    }
-                }
-            }
-            Phase::Combat => run_combat(&mut s, &a, |st, army, side| {
-                if army % 3 == 0 { Strategy::Defense } else { Strategy::Attack { target: first_enemy(st, army, side) } }
-            }),
-            Phase::Finished => break,
-        }
-    }
-    assert!(s.round >= 3, "game progressed through rounds (round {})", s.round);
-    s.to_toml().unwrap();
-}
-
-#[test]
-fn armies_gain_their_units_supply_every_round_anywhere() {
-    let a = assets();
-    let (mut s, coord) = combat_setup(&a);
-    // Revealed but not owned land.
-    let fed = place_army(&mut s, Side::Player(0), coord, &[("rat_militia", 2), ("badger_baggage", 1)], &a);
-    s.army_mut(fed).unwrap().supply_stock = 0;
-    s.finish_round(&a);
-    assert_eq!(s.army(fed).unwrap().supply_stock, 3);
-    s.army_mut(fed).unwrap().supply_stock = 19;
-    s.finish_round(&a);
-    assert_eq!(s.army(fed).unwrap().supply_stock, a.rules.supply.max_stock);
-    let hungry = place_army(&mut s, Side::Player(1), coord, &[("rat_militia", 2)], &a);
-    s.army_mut(hungry).unwrap().supply_stock = 1;
-    s.finish_round(&a);
-    assert_eq!(s.army(hungry).unwrap().supply_stock, 1);
-}
-
-#[test]
-fn neutral_armies_can_pay_for_their_fights() {
-    use rexsilvae_shared::map_gen::{army_supply_cost, army_supply_income, neutral_army};
-    let a = assets();
-    let mut ids = Default::default();
-    for id in a.neutral_armies.keys() {
-        let army = neutral_army(&a, id, 1, &mut ids).unwrap();
-        let (income, cost) = (army_supply_income(&army, &a), army_supply_cost(&army, &a));
-        assert!(cost > 0 && income >= cost, "{id}: +{income} -{cost}");
-        assert!(army.supply_stock >= cost, "{id} starts with {}", army.supply_stock);
-    }
-}
-
-#[test]
-fn a_lethal_strike_waits_for_the_player() {
-    let a = assets();
-    let (mut s, coord) = combat_setup(&a);
-    let defender = place_army(&mut s, Side::Player(0), coord, &[("rat_militia", 1)], &a);
-    let attacker = place_army(&mut s, Side::Player(1), coord, &[("rat_militia", 12)], &a);
-    s.begin_combat(&a);
-    s.submit_strategy(0, defender, Strategy::Regroup, &a).unwrap();
-    s.submit_strategy(1, attacker, Strategy::Attack { target: defender }, &a).unwrap();
-    // Nothing is destroyed and the battle is not over until damage is confirmed.
-    assert_eq!(s.phase, Phase::Combat);
-    assert!(s.combat.as_ref().unwrap().duel.as_ref().unwrap().pending.is_some());
-    assert!(s.army(defender).is_some());
-    // Confirming it records the loss.
-    let p = s.combat.as_ref().unwrap().duel.as_ref().unwrap().pending.clone().unwrap();
-    let hits = auto_assign(s.army(defender).unwrap(), &p, &a);
-    assert!(s.assign_hits(p.by_player, hits.clone(), &a).is_err(), "wheels not spun yet");
-    assert!(s.spin_wheel(1 - p.by_player, 0).is_err(), "only the attacker spins");
-    spin_all(&mut s);
-    s.assign_hits(p.by_player, hits, &a).unwrap();
-    let l = s.battle_losses.iter().find(|l| l.army == defender).unwrap();
-    assert!(l.wiped_out && l.lost == ["rat_militia"], "{l:?}");
-}
-
-#[test]
-fn unsold_market_cards_cycle_through_the_discard_pile() {
-    let a = assets();
-    let mut s = new_game(&a, &["raccoons", "mole_guild"], 5);
-    for kind in CardKind::ALL {
-        let key = kind.as_str();
-        let total = s.market.decks[key].len() + s.market.hands[key].len() + s.market.discards[key].len();
-        let unsold = s.market.hands[key].clone();
-        let size = a.rules.market.hand_size(kind);
-        let deck_covers_refill = s.market.decks[key].len() >= size;
-        s.finish_round(&a);
-        if deck_covers_refill {
-            assert!(s.market.discards[key].ends_with(&unsold), "unsold {key} cards are discarded");
-        }
-        // Run long enough to empty the deck: no card is ever lost.
-        for _ in 0..total {
-            s.finish_round(&a);
-            assert_eq!(s.market.hands[key].len(), size.min(total));
-            assert_eq!(s.market.decks[key].len() + s.market.hands[key].len() + s.market.discards[key].len(), total);
-        }
+    for seed in 0..12 {
+        let s = play_game(&["raccoons", "zombie_fungus", "cat_republic", "mole_guild"], seed, 12, &a);
+        assert!(s.phase == Phase::Finished || s.round >= 12, "seed {seed} stopped in round {}", s.round);
+        s.to_toml().unwrap();
     }
 }

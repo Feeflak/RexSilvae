@@ -1,6 +1,6 @@
 [Required]
 title = "Dig a Salt Mine"
-description = "<build> a Salt Mine on one of your tiles- +2 <salt> (+1 per salt node here)."
+description = "Add a Salt Lick (2 <salt> per round) to a tile where one of your heroes stands."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#aeb6bf"
@@ -12,11 +12,11 @@ faction = "raccoons"
 
 [Play]
 ap = 1
-food = 3
-wood = 3
+food = 2
+wood = 2
 
 [Effect]
-faction_hook = "build_salt_mine"
+add_node = "salt_lick"
 
 [Buy]
 food = 3

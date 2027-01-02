@@ -1,0 +1,35 @@
+# Carried by a player's first hero of this class.
+starting_items = ["rusty_kukri", "medkit", "leather_armor", "penicillin", "healing_herbs"]
+
+[Required]
+title = "Plague Doctor"
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#6b7f3a"
+flavor = "The beak is full of herbs. Mostly."
+starter = true
+market = true
+copies = 2
+
+[Stats]
+hp = 8
+initiative = 3
+regen = 2
+
+[[Action]]
+name = "Disinfect"
+target = "ally"
+heal = 3
+clear = ["infection"]
+
+[[Action]]
+name = "Noxious Grenade"
+target = "enemy"
+targets = 2
+damage = 2
+chance = [{ effect = "infection", points = 1, hit = [3, 8] }]
+ignore_retaliation = true
+
+[Buy]
+food = 10
+wood = 4

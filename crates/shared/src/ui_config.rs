@@ -9,7 +9,7 @@ pub struct UiConfig {
     pub hand: HandUi,
     pub market: TableUi,
     pub deck: TableUi,
-    pub army: ArmyUi,
+    pub heroes: HeroesUi,
     pub camera: CameraUi,
     pub animation: AnimationUi,
     pub notifications: NotificationUi,
@@ -70,16 +70,14 @@ impl Default for TableUi {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct ArmyUi {
+pub struct HeroesUi {
     pub hover_scale: f32,
     pub hover_lift: f32,
-    /// How much of each stacked unit card stays visible (its stats strip).
-    pub cascade: f32,
 }
 
-impl Default for ArmyUi {
+impl Default for HeroesUi {
     fn default() -> Self {
-        Self { hover_scale: 1.4, hover_lift: 0.8, cascade: 0.22 }
+        Self { hover_scale: 1.4, hover_lift: 0.8 }
     }
 }
 
@@ -89,7 +87,7 @@ pub struct CameraUi {
     pub map_distance: f32,
     pub market_distance: f32,
     pub deck_distance: f32,
-    pub army_distance: f32,
+    pub heroes_distance: f32,
     pub min_distance: f32,
     pub max_distance: f32,
     /// Drag-pan sensitivity.
@@ -106,7 +104,7 @@ impl Default for CameraUi {
             map_distance: 13.0,
             market_distance: 9.5,
             deck_distance: 11.0,
-            army_distance: 16.0,
+            heroes_distance: 16.0,
             min_distance: 4.0,
             max_distance: 40.0,
             pan_speed: 1.0,
@@ -125,15 +123,13 @@ pub struct AnimationUi {
     pub deal_interval: f32,
     /// Seconds the camera lingers on the deck after a round ends.
     pub round_end_deck_seconds: f32,
-    /// Seconds for a tile flip.
-    pub tile_flip_seconds: f32,
     /// How quickly hovered cards move (higher = snappier).
     pub hover_speed: f32,
 }
 
 impl Default for AnimationUi {
     fn default() -> Self {
-        Self { speed: 1.0, deal_interval: 0.28, round_end_deck_seconds: 2.6, tile_flip_seconds: 1.1, hover_speed: 12.0 }
+        Self { speed: 1.0, deal_interval: 0.28, round_end_deck_seconds: 2.6, hover_speed: 12.0 }
     }
 }
 

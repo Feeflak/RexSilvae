@@ -1,0 +1,24 @@
+[Required]
+title = "Grey Wolf"
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#7b7d7d"
+flavor = "Hungry, organized, unimpressed by banners."
+market = false
+
+[Stats]
+hp = 5
+initiative = 4
+regen = 2
+
+[[Action]]
+name = "Bite"
+target = "enemy"
+hit = [4, 4]
+damage = 2
+chance = [{ effect = "bleeding", points = 1, hit = [3, 3] }]
+
+[[Action]]
+name = "Howl"
+target = "self"
+apply = { strength = 2 }

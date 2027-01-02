@@ -1,10 +1,10 @@
 [Required]
 title = "Raise the Dead"
-description = "<recruit> 2 Dead Militia into one of your armies."
+description = "A Risen Forager joins you where one of your heroes stands."
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#1e8449"
-view = "army"
+view = "map"
 flavor = "Nobody stays down in the Fungal Crypt."
 market = false
 copies = 1
@@ -15,7 +15,7 @@ ap = 1
 food = 2
 
 [Effect]
-recruit = { unit = "dead_militia", count = 2 }
+recruit = { hero = "dead_militia", count = 1 }
 
 [Buy]
 food = 2

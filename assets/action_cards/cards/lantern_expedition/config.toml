@@ -1,6 +1,6 @@
 [Required]
 title = "Lantern Expedition"
-description = "<explore> a face-down tile, then <draw> 2 and gain 1 <ap>."
+description = "<explore> the ruin under one of your heroes, then <draw> 2."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#2e86c1"
@@ -11,13 +11,11 @@ copies = 1
 faction = ""
 
 [Play]
-food = 2
+food = 1
 
 [Effect]
-explore = 1
+explore = true
 draw = 2
-gain = {ap = 1}
 
 [Buy]
 food = 3
-wood = 1

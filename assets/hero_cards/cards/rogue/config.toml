@@ -1,0 +1,33 @@
+# Carried by a player's first hero of this class.
+starting_items = ["dagger_set", "bottle_of_acid", "leather_armor", "adhesive_tape", "pocket_mirror"]
+
+[Required]
+title = "Rogue"
+tier = 3
+ilustration = "./ilustration.png"
+accent = "#34495e"
+flavor = "You have already been robbed."
+starter = true
+market = true
+copies = 2
+
+[Stats]
+hp = 8
+initiative = 2
+regen = 2
+
+[[Action]]
+name = "Flashbang"
+target = "enemy"
+targets = 3
+apply = { daze = 2 }
+
+[[Action]]
+name = "Bottle of Oil"
+target = "enemy"
+apply = { oily = 2 }
+ignore_retaliation = true
+
+[Buy]
+food = 10
+wood = 4

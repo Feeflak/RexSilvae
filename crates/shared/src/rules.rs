@@ -1,18 +1,15 @@
 //! Board-round rules: simultaneous turns, card effects, exploration events,
-//! round end, income (spec 7, 8, 9.1).
+//! round end, gathering (spec 3, 4, 5).
 
 use std::collections::BTreeMap;
 
 use rand::Rng;
 
-use crate::assets::{AssetPack, CardPick, TileTarget, market_targets};
-use crate::map_gen::{expand_units, neutral_army};
+use crate::assets::{AssetPack, CardPick, TileTarget};
+use crate::map_gen::{new_hero, new_item, pick_weighted, spawn_neutrals, starting_hero};
 use crate::state::{GameState, PendingEvent, PlayAction, TurnAction};
 use crate::targeting;
-use crate::types::{
-    Army, BuildingInstance, CardInstance, CardKind, HexCoord, Material, NotificationKind, Phase, Resources, Side,
-    TileState,
-};
+use crate::types::{CardInstance, CardKind, HexCoord, Material, NotificationKind, Phase, Resources, Side};
 
 impl GameState {
     // ------------------------------------------------------------------ submit
@@ -80,72 +77,47 @@ impl GameState {
             cost.add_all(&c.from);
         }
         let needs = e.targets();
-        let mut need_army = needs.army;
-        let mut need_army_on_land = false;
-        let mut tile_kind = needs.tile;
-        let mut building_to_place: Option<String> = e.build.clone();
-
         if let Some(spec) = &e.buy_from_market {
             let pick = a.market.as_ref().ok_or("choose a card in the market")?;
-            if let Some(k) = spec.kind {
-                if pick.kind != k {
-                    return Err(format!("{title} can only buy {} cards", k.as_str()));
-                }
+            if spec.kind.is_some_and(|k| k != pick.card.kind) {
+                return Err(format!("{title} can only buy {} cards", spec.kind.unwrap().as_str()));
             }
-            let id = self
-                .market
-                .hand(pick.kind)
-                .get(pick.index)
-                .filter(|id| **id == pick.card_id)
-                .ok_or("that market card is no longer available")?;
-            let price = assets.market_price(pick.kind, id).ok_or("unknown market card")?.discounted(&spec.discount);
-            cost.add_all(&price);
-            let (army, tile) = market_targets(pick.kind);
-            if army {
-                need_army = true;
-                need_army_on_land = true;
+            if self.market.hand.get(pick.index) != Some(&pick.card) {
+                return Err("that market card is no longer available".into());
             }
-            if tile.is_some() {
-                tile_kind = tile;
-                building_to_place = Some(id.clone());
+            if pick.card.kind == CardKind::Hero {
+                self.check_hero_room(p, 1, assets)?;
             }
+            let price = assets.market_price(pick.card.kind, &pick.card.id).ok_or("unknown market card")?;
+            cost.add_all(&price.discounted(&spec.discount));
         }
         if !player.resources.can_pay(&cost) {
             return Err(format!("not enough resources — {title} needs {}", cost.describe()));
         }
 
-        if need_army {
-            let army_id = a.army.ok_or("choose one of your armies")?;
-            let (tile, army) = targeting::find_army(&self.tiles, army_id).ok_or("that army no longer exists")?;
-            if army.owner != Side::Player(p) {
-                return Err("that is not your army".into());
+        if needs.hero {
+            let id = a.hero.ok_or("choose one of your heroes")?;
+            let (tile, hero) = targeting::find_hero(&self.tiles, id).ok_or("that hero no longer exists")?;
+            if hero.owner != Side::Player(p) {
+                return Err("that is not your hero".into());
             }
-            if need_army_on_land && tile.owner() != Some(p) {
-                return Err("recruits can only join an army standing on your own territory".into());
+            if e.gather && tile.has_hostile_to(Side::Player(p)) {
+                return Err("nobody can gather while enemies stand on the tile".into());
             }
         }
+        if let Some((_, count)) = &e.recruit {
+            self.check_hero_room(p, *count as usize, assets)?;
+        }
 
-        if let Some(kind) = tile_kind {
+        if let Some(kind) = needs.tile {
             let coord = a.tile.ok_or("choose a tile")?;
-            let reach = match kind {
-                TileTarget::MoveDestination => e.move_tiles.unwrap_or(1),
-                TileTarget::Explore => e.explore.unwrap_or(1),
-                _ => 0,
-            };
-            let valid = targeting::tile_targets(&self.tiles, p, kind, a.army, reach, assets);
-            if !valid.contains(&coord) {
+            let reach = e.move_tiles.unwrap_or(1);
+            if !targeting::tile_targets(&self.tiles, p, kind, a.hero, reach).contains(&coord) {
                 return Err(match kind {
-                    TileTarget::MoveDestination => format!("that tile is not reachable within {reach} revealed tiles"),
-                    TileTarget::Explore => format!("you can only explore face-down tiles within {reach} of your land or armies"),
-                    TileTarget::Integrate => "integrate needs a revealed tile next to your land (or under your army) that is free of enemies".into(),
-                    TileTarget::Build => "build on your own territory with a free building slot".into(),
-                    TileTarget::OwnTile => "choose one of your own tiles".into(),
+                    TileTarget::MoveDestination => format!("that tile is more than {reach} steps away"),
+                    TileTarget::Ruin => "one of your heroes must stand on an unexplored ruin".into(),
+                    TileTarget::HeroTile => "choose a tile where one of your heroes stands".into(),
                 });
-            }
-            if let (TileTarget::Build, Some(b)) = (kind, &building_to_place) {
-                if assets.building(b).is_none() {
-                    return Err(format!("unknown building '{b}'"));
-                }
             }
         }
 
@@ -193,6 +165,70 @@ impl GameState {
         Ok(())
     }
 
+    fn check_hero_room(&self, p: usize, extra: usize, assets: &AssetPack) -> Result<(), String> {
+        let max = assets.rules.settings.max_heroes;
+        if targeting::own_heroes(&self.tiles, p).len() + extra > max {
+            return Err(format!("you can lead at most {max} heroes"));
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------- items
+
+    /// Equip an item from the stash or from another hero, or put it in the
+    /// stash (`hero` = `None`). What it replaces goes to the stash.
+    pub fn move_item(&mut self, p: usize, uid: u64, hero: Option<u64>, assets: &AssetPack) -> Result<(), String> {
+        if self.phase != Phase::Turn {
+            return Err("items can only be exchanged during the board round".into());
+        }
+        let owner = Side::Player(p);
+        let held_by = self.tiles.values().flat_map(|t| &t.heroes).find(|h| h.owner == owner && h.item(uid).is_some()).map(|h| h.id);
+        let id = match held_by {
+            Some(h) => self.hero(h).and_then(|h| h.item(uid)).map(|i| i.config_id.clone()),
+            None => self.players[p].stash.iter().find(|i| i.uid == uid).map(|i| i.config_id.clone()),
+        }
+        .ok_or("that is not your item")?;
+        let cfg = assets.item(&id).ok_or("unknown item")?;
+        if let Some(h) = hero {
+            let target = self.hero(h).filter(|h| h.owner == owner).ok_or("that is not your hero")?;
+            if !cfg.fits_class(&target.config_id) {
+                return Err(format!("{} cannot use the {}", assets.hero_title(&target.config_id), cfg.required.title));
+            }
+            if held_by == hero {
+                return Err("that hero already carries it".into());
+            }
+        }
+
+        let item = match held_by {
+            Some(h) => {
+                let items = &mut self.hero_mut(h).unwrap().items;
+                items.remove(items.iter().position(|i| i.uid == uid).unwrap())
+            }
+            None => {
+                let stash = &mut self.players[p].stash;
+                stash.remove(stash.iter().position(|i| i.uid == uid).unwrap())
+            }
+        };
+        match hero {
+            None => self.players[p].stash.push(item),
+            Some(h) => {
+                let slot = cfg.required.slot;
+                let worn = &mut self.hero_mut(h).unwrap().items;
+                let same: Vec<usize> =
+                    (0..worn.len()).filter(|i| assets.item(&worn[*i].config_id).is_some_and(|c| c.required.slot == slot)).collect();
+                let displaced = (same.len() >= slot.capacity()).then(|| worn.remove(same[0]));
+                worn.push(item);
+                self.players[p].stash.extend(displaced);
+            }
+        }
+        for h in held_by.into_iter().chain(hero) {
+            let max = crate::combat::stats(self.hero(h).unwrap(), assets).hp;
+            let h = self.hero_mut(h).unwrap();
+            h.hp = h.hp.min(max);
+        }
+        Ok(())
+    }
+
     // ----------------------------------------------------------------- resolve
 
     fn resolve_turn(&mut self, assets: &AssetPack) {
@@ -201,7 +237,7 @@ impl GameState {
         let order: Vec<usize> = (0..n).map(|i| (start + i) % n).filter(|p| self.players[*p].submitted.is_some()).collect();
 
         // Market contention: same slot bought by several players → dice-off.
-        let mut contenders: BTreeMap<(CardKind, usize), Vec<usize>> = BTreeMap::new();
+        let mut contenders: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for &p in &order {
             if let Some(TurnAction::Play(a)) = &self.players[p].submitted {
                 if let Some(m) = &a.market {
@@ -213,17 +249,17 @@ impl GameState {
                         .and_then(|c| assets.card(&c.config_id))
                         .is_some_and(|c| c.parsed.effect.buy_from_market.is_some());
                     if buys {
-                        contenders.entry((m.kind, m.index)).or_default().push(p);
+                        contenders.entry(m.index).or_default().push(p);
                     }
                 }
             }
         }
         let mut losers: Vec<usize> = Vec::new();
-        for ((kind, idx), mut players) in contenders {
+        for (idx, mut players) in contenders {
             if players.len() < 2 {
                 continue;
             }
-            let card = self.market.hand(kind).get(idx).cloned().unwrap_or_default();
+            let Some(card) = self.market.hand.get(idx).cloned() else { continue };
             let mut rng = self.rng();
             let mut rounds = Vec::new();
             while players.len() > 1 {
@@ -238,7 +274,7 @@ impl GameState {
                 players.retain(|p| rolls.iter().any(|(rp, r)| rp == p && *r == max));
             }
             let winner = players[0];
-            let title = assets.card_face(kind, &card).map(|f| f.0.to_string()).unwrap_or(card);
+            let title = assets.card_title(card.kind, &card.id).to_string();
             self.notify(
                 None,
                 NotificationKind::Info,
@@ -268,6 +304,11 @@ impl GameState {
                     }
                 }
             }
+        }
+        let mut sold = std::mem::take(&mut self.sold);
+        sold.sort();
+        for i in sold.into_iter().rev() {
+            self.market.hand.remove(i);
         }
         self.turn += 1;
 
@@ -353,10 +394,10 @@ impl GameState {
         if !e.gain.is_empty() {
             self.players[p].resources.add_all(&e.gain);
         }
-        if !e.gain_per_tile.is_empty() {
-            let owned = targeting::own_tiles(&self.tiles, p).len() as i32;
-            self.players[p].resources.add_all(&e.gain_per_tile.scaled(owned));
-            summary.push(format!("{owned} tiles counted"));
+        if !e.gain_per_hero.is_empty() {
+            let n = targeting::own_heroes(&self.tiles, p).len() as i32;
+            self.players[p].resources.add_all(&e.gain_per_hero.scaled(n));
+            summary.push(format!("{n} heroes counted"));
         }
         if let Some(c) = &e.convert {
             let mut times = 0;
@@ -383,92 +424,68 @@ impl GameState {
             }
         }
 
-        // Market purchase.
+        // Market purchase. Indices of cards others picked must stay valid this
+        // turn, so the slot is emptied after everyone has acted.
         if let (Some(spec), Some(pick)) = (&e.buy_from_market, &a.market) {
-            let id = self.market.hands.get_mut(pick.kind.as_str()).unwrap().remove(pick.index);
-            let price = assets.market_price(pick.kind, &id).unwrap_or_default().discounted(&spec.discount);
+            let card = pick.card.clone();
+            let price = assets.market_price(card.kind, &card.id).unwrap_or_default().discounted(&spec.discount);
             self.players[p].resources.pay(&price);
-            let ctitle = assets.card_face(pick.kind, &id).map(|f| f.0.to_string()).unwrap_or(id.clone());
-            match pick.kind {
+            self.sold.push(pick.index);
+            summary.push(format!("bought {}", assets.card_title(card.kind, &card.id)));
+            match card.kind {
                 CardKind::Action => {
                     let uid = self.ids.uid();
-                    self.players[p].discard.push(CardInstance { uid, config_id: id });
+                    self.players[p].discard.push(CardInstance { uid, config_id: card.id });
                 }
-                CardKind::Unit => {
-                    if let (Some(army_id), Some(u)) = (a.army, assets.unit(&id)) {
-                        let hp = u.stats.hp;
-                        if let Some(army) = self.army_mut(army_id) {
-                            army.units.push(crate::types::UnitInstance { config_id: id.clone(), hp });
-                        }
-                    }
-                    self.market.discards.get_mut("unit").unwrap().push(id);
+                CardKind::Item => {
+                    let item = new_item(assets, &card.id, &mut self.ids);
+                    self.players[p].stash.push(item);
+                    self.market.discard.push(card);
                 }
-                CardKind::Building => {
-                    if let Some(tile) = a.tile {
-                        self.place_building(p, &id, tile);
-                    }
-                    self.market.discards.get_mut("building").unwrap().push(id);
+                CardKind::Hero => {
+                    let home = self.tiles.values().find(|t| t.palace_of == Some(p)).map(|t| t.coord).unwrap_or(HexCoord::CENTER);
+                    self.add_hero(p, &card.id, home, assets);
+                    self.market.discard.push(card);
+                    self.clog_deck(p, 1, "hiring a hero", assets);
                 }
             }
-            summary.push(format!("bought {ctitle}"));
         }
 
         // Board effects.
-        if let (Some(_), Some(army_id), Some(dest)) = (e.move_tiles, a.army, a.tile) {
-            self.move_army(army_id, dest);
-            summary.push(format!("marched to {dest}"));
+        if let (Some(_), Some(hero), Some(dest)) = (e.move_tiles, a.hero, a.tile) {
+            self.relocate_hero(hero, dest);
+            summary.push(format!("moved to {dest}"));
         }
-        if let (Some(_), Some(coord)) = (e.explore, a.tile) {
-            self.reveal_tile(p, coord, assets);
+        if let (true, Some(coord)) = (e.explore, a.tile) {
+            self.explore_ruin(p, coord, assets);
         }
-        if let (true, Some(coord)) = (e.integrate, a.tile) {
-            self.integrate_tile(p, coord);
-            summary.push(format!("integrated {coord}"));
+        if let (Some(node), Some(coord)) = (&e.add_node, a.tile) {
+            self.tile_mut(coord).unwrap().nodes.push(node.clone());
+            let node = assets.nodes.get(node).map(|n| n.required.title.as_str()).unwrap_or(node);
+            summary.push(format!("{node} at {coord}"));
         }
-        if let (Some(b), Some(coord)) = (&e.build, a.tile) {
-            self.place_building(p, b, coord);
-            summary.push(format!("built {}", assets.building(b).map(|c| c.required.title.as_str()).unwrap_or(b)));
-        }
-        if let (Some(unit), Some(coord)) = (&e.raise_army, a.tile) {
-            let units = expand_units(assets, unit, 1);
-            let idx = self.players[p].next_army_index;
-            self.players[p].next_army_index += 1;
-            let mut army = Army {
-                id: self.ids.army(),
-                owner: Side::Player(p),
-                index: idx,
-                units,
-                supply_stock: 0,
-                entry_order: self.ids.entry(),
-                title: String::new(),
-            };
-            army.supply_stock = crate::map_gen::starting_supply(&army, assets);
-            self.tile_mut(coord).unwrap().armies.push(army);
-            summary.push(format!("raised army P{}-{idx}", p + 1));
-        }
-        if let Some(army_id) = a.army {
-            if let Some((unit, count)) = &e.recruit {
-                let units = expand_units(assets, unit, *count);
-                if let Some(army) = self.army_mut(army_id) {
-                    army.units.extend(units);
+        if let Some(hero) = a.hero {
+            let coord = self.find_hero_tile(hero);
+            if let (Some((id, count)), Some(coord)) = (&e.recruit, coord) {
+                for _ in 0..*count {
+                    self.add_hero(p, id, coord, assets);
                 }
-                summary.push(format!("{count}× {} joined", assets.unit(unit).map(|u| u.required.title.as_str()).unwrap_or(unit)));
+                summary.push(format!("{count}× {} joined", assets.hero_title(id)));
             }
-            if e.heal_army > 0 {
-                let heal = e.heal_army;
-                let maxes: Vec<i32> = self
-                    .army(army_id)
-                    .map(|ar| ar.units.iter().map(|u| assets.unit(&u.config_id).map(|c| c.stats.hp).unwrap_or(u.hp)).collect())
-                    .unwrap_or_default();
-                if let Some(army) = self.army_mut(army_id) {
-                    for (u, max) in army.units.iter_mut().zip(maxes) {
-                        u.hp = (u.hp + heal).min(max);
+            if let (true, Some(coord)) = (e.gather, coord) {
+                let got = self.gather_tile(p, coord, assets);
+                summary.push(format!("gathered {}", got.describe()));
+            }
+            if let Some(h) = self.hero(hero) {
+                let max = crate::combat::stats(h, assets).hp;
+                let h = self.hero_mut(hero).unwrap();
+                h.hp = (h.hp + e.heal_hero.max(0)).min(max);
+                if e.repair_hero > 0 {
+                    for item in &mut h.items {
+                        if crate::combat::repairable(item, assets) {
+                            item.uses = (item.uses + e.repair_hero).min(assets.item(&item.config_id).unwrap().required.uses);
+                        }
                     }
-                }
-            }
-            if e.supply_army > 0 {
-                if let Some(army) = self.army_mut(army_id) {
-                    crate::map_gen::add_supply(army, e.supply_army, assets);
                 }
             }
         }
@@ -511,94 +528,89 @@ impl GameState {
             self.players[p].discard.push(card);
         }
 
-        // Cat Republic: the population hates war.
-        let bought_unit = a.market.as_ref().is_some_and(|m| m.kind == CardKind::Unit);
-        let hooks = assets.factions[&self.players[p].faction].hooks.clone();
-        if (e.is_military() || bought_unit) && hooks.military_clog > 0 {
-            if let Some(clog) = hooks.clog_card {
-                for _ in 0..hooks.military_clog {
-                    let uid = self.ids.uid();
-                    self.players[p].discard.push(CardInstance { uid, config_id: clog.clone() });
-                }
-                let clog_title = assets.card(&clog).map(|c| c.required.title.clone()).unwrap_or(clog);
-                self.notify(
-                    Some(p),
-                    NotificationKind::Warning,
-                    format!("The people protest the war: {}× {clog_title} added to your discard pile", hooks.military_clog),
-                );
-            }
-        }
-
         let detail = if summary.is_empty() { String::new() } else { format!(" ({})", summary.join(", ")) };
         self.notify(None, NotificationKind::Info, format!("{name} played {title}{detail}"));
     }
 
-    fn move_army(&mut self, army_id: u64, dest: HexCoord) {
-        let Some(from) = self.find_army_tile(army_id) else { return };
-        let tile = self.tile_mut(from).unwrap();
-        let Some(i) = tile.armies.iter().position(|a| a.id == army_id) else { return };
-        let mut army = tile.armies.remove(i);
-        army.entry_order = self.ids.entry();
-        let owner = army.owner;
-        self.tile_mut(dest).unwrap().armies.push(army);
-        if let Some(t) = self.tile(dest) {
-            if let (Some(o), Side::Player(p)) = (t.owner(), owner) {
-                if o != p {
-                    self.notify(Some(o), NotificationKind::Warning, format!("Enemy units on your territory at {dest}!"));
-                }
-            }
+    /// A new hero without items joins player `p`.
+    fn add_hero(&mut self, p: usize, id: &str, at: HexCoord, assets: &AssetPack) {
+        let index = self.players[p].next_hero_index;
+        self.players[p].next_hero_index += 1;
+        let hero = new_hero(assets, id, Side::Player(p), index, &mut self.ids);
+        if let Some(t) = self.tile_mut(at) {
+            t.heroes.push(hero);
         }
     }
 
-    fn integrate_tile(&mut self, p: usize, coord: HexCoord) {
+    /// Cat Republic: the population hates war.
+    fn clog_deck(&mut self, p: usize, times: i32, why: &str, assets: &AssetPack) {
+        let hooks = &assets.factions[&self.players[p].faction].hooks;
+        let (Some(clog), n) = (hooks.clog_card.clone(), hooks.military_clog * times) else { return };
+        if n <= 0 {
+            return;
+        }
+        for _ in 0..n {
+            let uid = self.ids.uid();
+            self.players[p].discard.push(CardInstance { uid, config_id: clog.clone() });
+        }
+        let title = assets.card_title(CardKind::Action, &clog);
+        self.notify(Some(p), NotificationKind::Warning, format!("The people protest {why}: {n}× {title} added to your discard pile"));
+    }
+
+    /// Take everything lying on a tile.
+    fn gather_tile(&mut self, p: usize, coord: HexCoord, assets: &AssetPack) -> Resources {
+        let Some(tile) = self.tile(coord) else { return Resources::default() };
+        let bonus = self.gather_bonus(p, tile, assets);
         let tile = self.tile_mut(coord).unwrap();
-        let previous = tile.owner();
-        tile.state = TileState::Integrated(p);
-        for b in &mut tile.buildings {
-            b.owner = p;
+        let mut got = std::mem::take(&mut tile.stock);
+        let loot = std::mem::take(&mut tile.loot);
+        got.add_all(&bonus);
+        self.players[p].resources.add_all(&got);
+        if !loot.is_empty() {
+            let names: Vec<&str> = loot.iter().map(|i| assets.item_title(&i.config_id)).collect();
+            self.notify(Some(p), NotificationKind::Success, format!("You found items: {}", names.join(", ")));
+            self.players[p].stash.extend(loot);
         }
-        if let Some(prev) = previous {
-            if prev != p {
-                self.notify(Some(prev), NotificationKind::Warning, format!("You lost {coord} to {}", self.players[p].name));
-            }
-        }
-    }
-
-    fn place_building(&mut self, p: usize, config_id: &str, coord: HexCoord) {
-        let order = self.ids.built();
-        if let Some(t) = self.tile_mut(coord) {
-            t.buildings.push(BuildingInstance { config_id: config_id.into(), owner: p, built_order: order, active: true });
-        }
+        got
     }
 
     // ------------------------------------------------------------- exploration
 
-    fn reveal_tile(&mut self, p: usize, coord: HexCoord, assets: &AssetPack) {
-        let tile = self.tile_mut(coord).unwrap();
-        tile.state = TileState::Revealed;
-        let ring = crate::map_gen::normalized_ring(coord.ring(), self.settings.map_radius);
+    /// Wake a ruin: guards and loot appear, the tile produces more from now on,
+    /// and the explorer gets an event.
+    fn explore_ruin(&mut self, p: usize, coord: HexCoord, assets: &AssetPack) {
+        let Some(id) = self.tile(coord).and_then(|t| t.ruin.as_ref()).map(|r| r.config_id.clone()) else { return };
+        let Some(cfg) = assets.ruins.get(&id) else { return };
+        let guards = spawn_neutrals(assets, &cfg.guards, &mut self.ids);
+        let mut rng = self.rng();
+        let mut loot = Vec::new();
+        for tier in &cfg.required.item_tiers {
+            let pool: Vec<(&String, i32)> =
+                assets.items.iter().filter(|(_, i)| i.required.market && i.required.tier == *tier).map(|(id, i)| (id, i.required.copies)).collect();
+            if let Some(item) = pick_weighted(&pool, &mut rng) {
+                loot.push(new_item(assets, &item, &mut self.ids));
+            }
+        }
+        let level = cfg.required.level;
         let events: Vec<(&String, i32)> = assets
             .events
             .iter()
-            .filter(|(_, ev)| ev.required.ring_contains(ring))
-            .map(|(id, ev)| (id, ev.required.weight.max(1)))
+            .filter(|(_, ev)| ev.required.levels.is_empty() || ev.required.levels.contains(&level))
+            .map(|(id, ev)| (id, ev.required.weight))
             .collect();
-        let name = self.players[p].name.clone();
-        self.notify(None, NotificationKind::Info, format!("{name} explored {coord}"));
-        let total: i32 = events.iter().map(|(_, w)| *w).sum();
-        if total <= 0 {
-            return;
+        let event = pick_weighted(&events, &mut rng);
+
+        let tile = self.tile_mut(coord).unwrap();
+        if let Some(r) = &mut tile.ruin {
+            r.explored = true;
         }
-        let mut roll = self.rng().gen_range(0..total);
-        let mut chosen = events[0].0.clone();
-        for (id, w) in &events {
-            if roll < *w {
-                chosen = (*id).clone();
-                break;
-            }
-            roll -= w;
-        }
-        self.players[p].pending_event = Some(PendingEvent { event_id: chosen, tile: coord });
+        tile.heroes.extend(guards);
+        tile.loot.extend(loot);
+        tile.stock.add_all(&cfg.loot);
+        tile.nodes.extend(crate::map_gen::expand(&cfg.nodes));
+        self.players[p].pending_event = event.map(|event_id| PendingEvent { event_id, tile: coord });
+        let msg = format!("{} explored {} at {coord} — its guards wake!", self.players[p].name, cfg.required.title);
+        self.notify(None, NotificationKind::Warning, msg);
     }
 
     /// Resolve the explorer's pending event with option `idx`.
@@ -612,37 +624,26 @@ impl GameState {
         self.players[p].resources.pay(&opt.cost);
         self.players[p].resources.add_all(&opt.reward);
         let coord = pending.tile;
-        if opt.clear_neutrals {
+        if opt.clear_guards {
             if let Some(t) = self.tile_mut(coord) {
-                t.armies.retain(|a| a.owner != Side::Neutral);
+                t.heroes.retain(|h| h.owner != Side::Neutral);
             }
         }
-        for (stack, count) in &opt.spawn_neutrals {
-            if let Some(army) = neutral_army(assets, stack, *count, &mut self.ids) {
-                self.tile_mut(coord).unwrap().armies.push(army);
-            }
-        }
+        let extra = spawn_neutrals(assets, &opt.spawn_guards, &mut self.ids);
+        self.tile_mut(coord).unwrap().heroes.extend(extra);
         for c in &opt.cards {
             let uid = self.ids.uid();
             self.players[p].discard.push(CardInstance { uid, config_id: c.clone() });
         }
-        if !opt.recruit.is_empty() {
-            let nearest = targeting::own_armies(&self.tiles, p).into_iter().min_by_key(|(_, c)| c.distance(coord));
-            if let Some((army_id, _)) = nearest {
-                let units = crate::map_gen::expand_unit_map(assets, &opt.recruit);
-                if let Some(army) = self.army_mut(army_id) {
-                    army.units.extend(units);
-                }
-            }
+        for i in &opt.items {
+            let item = new_item(assets, i, &mut self.ids);
+            self.players[p].stash.push(item);
         }
-        if opt.integrate {
-            let free = self.tile(coord).is_some_and(|t| !t.has_hostile_to(Side::Player(p)));
-            let integrable = self
-                .tile(coord)
-                .and_then(|t| assets.tiles.get(&t.config_id))
-                .is_none_or(|c| c.required.integrable);
-            if free && integrable {
-                self.integrate_tile(p, coord);
+        for id in crate::map_gen::expand(&opt.recruit) {
+            if self.check_hero_room(p, 1, assets).is_ok() {
+                self.add_hero(p, &id, coord, assets);
+            } else {
+                self.notify(Some(p), NotificationKind::Warning, "You lead too many heroes, so nobody could join".into());
             }
         }
         if opt.draw > 0 {
@@ -672,45 +673,32 @@ impl GameState {
         let center = HexCoord::CENTER;
         let contested = self
             .tile(center)
-            .is_some_and(|t| t.armies.iter().any(|a| a.owner.is_player() && a.is_alive()));
+            .is_some_and(|t| t.heroes.iter().any(|h| h.owner.is_player()));
         if assets.rules.coalition.only_when_contested && !contested {
             return;
         }
-        let Some(cfg) = assets.neutral_armies.get(&assets.rules.coalition.army) else { return };
-        let mut units = crate::map_gen::expand_unit_map(assets, &cfg.units);
-        for _ in 0..self.round {
-            units.extend(crate::map_gen::expand_unit_map(assets, &cfg.scaling.per_round));
+        let Some(cfg) = assets.packs.get(&assets.rules.coalition.pack) else { return };
+        let mut wave = cfg.heroes.clone();
+        for (group, times) in [(&cfg.scaling.per_round, self.round as i32), (&cfg.scaling.per_two_rounds, self.round as i32 / 2)] {
+            for (id, n) in group {
+                *wave.entry(id.clone()).or_default() += n * times;
+            }
         }
-        for _ in 0..self.round / 2 {
-            units.extend(crate::map_gen::expand_unit_map(assets, &cfg.scaling.per_two_rounds));
-        }
-        if units.is_empty() {
-            return;
-        }
-        let mut army = Army {
-            id: self.ids.army(),
-            owner: Side::Neutral,
-            index: self.ids.neutral_index(),
-            units,
-            supply_stock: 0,
-            entry_order: self.ids.entry(),
-            title: if cfg.required.title.is_empty() { "Coalition".into() } else { cfg.required.title.clone() },
-        };
-        army.supply_stock = crate::map_gen::starting_supply(&army, assets);
-        let size = army.units.len();
-        self.tile_mut(center).unwrap().armies.push(army);
-        self.notify(None, NotificationKind::Warning, format!("The Coalition marches on the Heartwood with {size} units!"));
+        let heroes = spawn_neutrals(assets, &wave, &mut self.ids);
+        let size = heroes.len();
+        self.tile_mut(center).unwrap().heroes.extend(heroes);
+        self.notify(None, NotificationKind::Warning, format!("The Coalition marches on the Heartwood with {size} fighters!"));
     }
 
-    /// After all combats: win check, income, supply, healing, market refresh and
-    /// the next round's draw (spec 9.1 steps 5–6).
+    /// After all combats: win check, production, gathering, healing, market
+    /// refresh and the next round's draw (spec 4).
     pub fn finish_round(&mut self, assets: &AssetPack) {
         self.combat = None;
         // Win check.
         let center = self.tile(HexCoord::CENTER).cloned();
         if let Some(center) = center {
             for p in 0..self.players.len() {
-                if center.armies.iter().any(|a| a.owner == Side::Player(p) && a.is_alive()) {
+                if center.heroes.iter().any(|h| h.owner == Side::Player(p)) {
                     self.players[p].win_points += 1;
                     let (name, pts) = (self.players[p].name.clone(), self.players[p].win_points);
                     self.notify(
@@ -735,67 +723,64 @@ impl GameState {
             return;
         }
 
-        // Income & upkeep.
-        let reports: Vec<_> = (0..self.players.len()).map(|p| self.income_report(p, assets)).collect();
-        for (p, report) in reports.iter().enumerate() {
-            for (key, tile) in self.tiles.iter_mut() {
-                if tile.owner() != Some(p) {
-                    continue;
-                }
-                for (i, b) in tile.buildings.iter_mut().enumerate() {
-                    let now_active = !report.inactive.contains(&(key.clone(), i));
-                    b.active = now_active;
-                }
-            }
-            if !report.inactive.is_empty() {
-                self.notify(
-                    Some(p),
-                    NotificationKind::Warning,
-                    format!("{} building(s) shut down: upkeep unaffordable", report.inactive.len()),
-                );
-            }
-            let pl = &mut self.players[p];
-            for m in Material::ALL {
-                if m == Material::Ap {
-                    continue;
-                }
-                let v = pl.resources.get(m) + report.income.get(m);
-                *pl.resources.get_mut(m) = v.max(0);
-            }
-            pl.resources.ap = report.income.ap.max(0); // unused AP is wasted
-            let food = assets.factions[&pl.faction].hooks.combat_food * pl.combats_this_round;
-            if food > 0 {
-                pl.resources.food += food;
-                let n = pl.combats_this_round;
-                self.notify(Some(p), NotificationKind::Success, format!("The fallen feed the mycelium: +{food} Food from {n} combat(s)"));
-            }
-        }
-
-        // Every army gains its units' supply, wherever it stands; units heal
-        // only on their owner's integrated land.
+        // Every tile produces, then whoever holds it alone takes what has piled up.
         for tile in self.tiles.values_mut() {
-            let owner = tile.owner();
-            for army in &mut tile.armies {
-                let income = crate::map_gen::army_supply_income(army, assets);
-                crate::map_gen::add_supply(army, income, assets);
-                let Side::Player(p) = army.owner else { continue };
-                if owner != Some(p) {
-                    continue;
-                }
-                for u in &mut army.units {
-                    if let Some(c) = assets.unit(&u.config_id) {
-                        u.hp = c.stats.hp;
-                    }
-                }
+            let made = assets.production(&tile.nodes);
+            tile.stock.add_all(&made);
+        }
+        for p in 0..self.players.len() {
+            let held: Vec<HexCoord> = self
+                .tiles
+                .values()
+                .filter(|t| t.sides() == [Side::Player(p)] && t.heroes.iter().any(|h| !h.retreated))
+                .map(|t| t.coord)
+                .collect();
+            let mut total = Resources::default();
+            for coord in held {
+                total.add_all(&self.gather_tile(p, coord, assets));
             }
+            if !total.is_empty() {
+                self.notify(Some(p), NotificationKind::Success, format!("Your heroes gathered {}", total.describe()));
+            }
+            let faction = &assets.factions[&self.players[p].faction];
+            // Unused AP is wasted; anything else a palace makes is stored.
+            self.players[p].resources.ap = 0;
+            self.players[p].resources.add_all(&faction.palace.production);
+            let n = self.players[p].combats_this_round;
+            let food = faction.hooks.combat_food * n;
+            if food > 0 {
+                self.players[p].resources.food += food;
+                self.notify(Some(p), NotificationKind::Success, format!("The fallen feed the mycelium: +{food} Food from {n} battle(s)"));
+            }
+            self.clog_deck(p, n, "the war", assets);
         }
 
-        // Market: unsold cards go to their section's discard pile, then fresh
-        // hands are dealt. Discards return only once a deck runs out.
-        for kind in CardKind::ALL {
-            let hand = std::mem::take(self.market.hands.get_mut(kind.as_str()).unwrap());
-            self.market.discards.get_mut(kind.as_str()).unwrap().extend(hand);
+        // Heroes recover wherever they are.
+        for tile in self.tiles.values_mut() {
+            for h in &mut tile.heroes {
+                let s = crate::combat::stats(h, assets);
+                h.hp = (h.hp + s.regen.max(0)).min(s.hp);
+                h.retreated = false;
+            }
         }
+        // Nobody is knocked out of the game: a new hero comes if all have fallen.
+        for p in 0..self.players.len() {
+            if !targeting::own_heroes(&self.tiles, p).is_empty() {
+                continue;
+            }
+            let index = self.players[p].next_hero_index;
+            self.players[p].next_hero_index += 1;
+            let hero = starting_hero(assets, &self.players[p].class, p, index, &mut self.ids);
+            let title = assets.hero_title(&self.players[p].class).to_string();
+            if let Some(home) = self.tiles.values_mut().find(|t| t.palace_of == Some(p)) {
+                home.heroes.push(hero);
+            }
+            self.notify(Some(p), NotificationKind::Info, format!("A new {title} answers your call at home"));
+        }
+
+        // Unsold market cards are discarded and a fresh hand is dealt.
+        let hand = std::mem::take(&mut self.market.hand);
+        self.market.discard.extend(hand);
         self.refill_market(assets);
 
         // Next round.
@@ -805,7 +790,7 @@ impl GameState {
         for p in 0..self.players.len() {
             self.players[p].passed = false;
             self.players[p].submitted = None;
-            let draw = reports[p].draw;
+            let draw = assets.factions[&self.players[p].faction].settings.draw_per_round;
             self.draw_cards(p, draw);
         }
         self.notify(None, NotificationKind::Info, format!("Round {} begins", self.round));

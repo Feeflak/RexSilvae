@@ -1,13 +1,10 @@
 [Required]
 title = "Bandit Crossing"
-ring = [3, 3]
-weight = 1
+ring = [2, 3]
+weight = 3
 color = "#7c8a55"
 ilustration = "./ilustration.png"
 
 [Nodes]
 berry_bushes = 1
 birch_copse = 1
-
-[Neutrals]
-crow_bandits = 1

@@ -1,6 +1,6 @@
 [Required]
 title = "Census of the Republic"
-description = "Gain 1 <ap>, and for each tile you own 1 <food>."
+description = "Gain 1 <ap>, and 1 <food> for each hero you lead."
 tier = 3
 ilustration = "./ilustration.png"
 accent = "#8e44ad"
@@ -13,9 +13,8 @@ faction = "cat_republic"
 food = 1
 
 [Effect]
-gain_per_tile = { food = 1 }
-gain = {ap = 1}
+gain = { ap = 1 }
+gain_per_hero = { food = 1 }
 
 [Buy]
-food = 4
-metal = 1
+food = 3

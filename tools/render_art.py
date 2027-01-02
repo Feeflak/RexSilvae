@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Render the PNGs the game loads from the SVG art: the three card backs, the
-market mat and the army board.
+market mat and the background of the hero boards.
 
 Needs ImageMagick (`magick`) and librsvg (`rsvg-convert`). Run again after changing an SVG:
     nix-shell -p librsvg --run 'python3 tools/render_art.py'
@@ -19,7 +19,7 @@ import generate_assets as g
 W, H = 632, 928
 CREAM = "#e8dfc0"
 SVG = "http://www.w3.org/2000/svg"
-KINDS = {"action_cards": "#3b5a40", "unit_cards": "#6a3b3b", "building_cards": "#3b4a7a"}
+KINDS = {"action_cards": "#3b5a40", "hero_cards": "#6a3b3b", "item_cards": "#3b4a7a"}
 
 
 def market_mat() -> None:
@@ -28,65 +28,44 @@ def market_mat() -> None:
     out = g.ROOT / "market_background.png"
     subprocess.run([
         "magick", "-background", "none", str(g.ROOT / "MarketBackground.svg"),
-        "-resize", "2048x", "-background", "#4a5a46", "-flatten", "-strip", f"PNG32:{out}",
+        "-resize", "4096x", "-background", "#4a5a46", "-flatten", "-strip", f"PNG32:{out}",
     ], check=True)
     print(f"MarketBackground.svg -> {out.name}")
 
 
-def army_board() -> None:
-    """Split `ArmyBoard.svg` into the two layers the game composes per army:
-    `shade.png`, the background texture in greyscale (tinted with the country
-    colour), and `overlay.png`, the line art. The sample army number and supply
-    figures are left out; the game writes the real ones. Card slots are placed
-    from the SVG's coordinates in `crates/client/src/stations.rs`.
+def hero_board() -> None:
+    """The background texture of `ArmyBoard.svg` in greyscale, as `shade.png`. The
+    game tints it with the country colour and draws the rest of the board.
 
     Uses `rsvg-convert`: ImageMagick's own SVG renderer drops the textures.
     """
     ET.register_namespace("", SVG)
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
-    source = g.ROOT / "ArmyBoard.svg"
-    background, overlay = ET.parse(source), ET.parse(source)
-
-    def is_background(e):
-        return e.get("fill") == "#661515" or e.get("fill", "").startswith("url(")
-
+    background = ET.parse(g.ROOT / "ArmyBoard.svg")
     for e in list(background.getroot()):
-        if not (is_background(e) or e.tag == f"{{{SVG}}}defs"):
+        is_background = e.get("fill") == "#661515" or e.get("fill", "").startswith("url(")
+        if not (is_background or e.tag == f"{{{SVG}}}defs"):
             background.getroot().remove(e)
-
-    root, after_index_box, dropped = overlay.getroot(), False, 0
-    for e in list(root):
-        sample_supply = e.get("fill") in ("#A4E87D", "#D71414")
-        sample_index = after_index_box and e.tag == f"{{{SVG}}}path"
-        after_index_box = e.tag == f"{{{SVG}}}rect" and e.get("x") == "167"
-        if is_background(e) or sample_supply or sample_index:
-            dropped += sample_supply or sample_index
-            root.remove(e)
-    if dropped != 3:
-        sys.exit(f"ArmyBoard.svg: expected the sample number and two supply figures, found {dropped}")
-
     out = g.ROOT / "army_board"
     out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        for name, tree in (("shade", background), ("overlay", overlay)):
-            svg = Path(tmp) / f"{name}.svg"
-            tree.write(svg)
-            subprocess.run(["rsvg-convert", "-w", "1660", str(svg), "-o", str(Path(tmp) / f"{name}.png")], check=True)
+        svg, png = Path(tmp) / "shade.svg", Path(tmp) / "shade.png"
+        background.write(svg)
+        subprocess.run(["rsvg-convert", "-w", "1660", str(svg), "-o", str(png)], check=True)
         # The art's background red (0x66) becomes white, so a tint reads true.
         subprocess.run([
-            "magick", str(Path(tmp) / "shade.png"),
+            "magick", str(png),
             "(", "+clone", "-alpha", "extract", ")",
             "(", "-clone", "0", "-channel", "R", "-separate", "+channel", "-evaluate", "multiply", "2.5", ")",
             "-delete", "0", "+swap", "-alpha", "off", "-compose", "copy_opacity", "-composite",
             "-strip", f"PNG32:{out / 'shade.png'}",
         ], check=True)
-        subprocess.run(["magick", str(Path(tmp) / "overlay.png"), "-strip", f"PNG32:{out / 'overlay.png'}"], check=True)
-    print("ArmyBoard.svg -> army_board/shade.png, overlay.png")
+    print("ArmyBoard.svg -> army_board/shade.png")
 
 
 def main() -> None:
     market_mat()
-    army_board()
+    hero_board()
     g.FORCE = True
     for folder, colour in KINDS.items():
         svgs = sorted((g.ROOT / folder).glob("*.svg"))

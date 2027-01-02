@@ -1,16 +1,16 @@
-//! Table stations made of real 3D cards: the Market (three rows, deck pile on
-//! the left, discard pile on the right), your Deck, and the Army plates.
+//! Table stations made of real 3D cards: the Market (one deck on the left, the
+//! cards on offer, the discard pile on the right), your Deck, and the Heroes.
 
 use bevy::prelude::*;
-use rexsilvae_shared::assets::{CardPick, TileTarget};
+use rexsilvae_shared::assets::{AssetPack, CardPick};
 use rexsilvae_shared::state::GameView;
-use rexsilvae_shared::types::{Army, CardKind, Side, TileState, UnitClass};
+use rexsilvae_shared::types::{CardKind, Effects, Hero, ItemInstance, Side, Slot};
 
 use crate::board::WorldLabel;
 use crate::camera::{CamRig, station_pos};
-use crate::cards::BoardFace;
+use crate::cards::{BoardFace, hero_board};
 use crate::card3d::{Card3d, CardAssets, CardKey, CardTextures, GlowState, H, Spawn3d, W, pile_height};
-use crate::play::{Play, Step, affordable, compute_step, valid_armies};
+use crate::play::{Play, Step, affordable, can_equip, compute_step, valid_heroes};
 use crate::theme::*;
 use crate::{Client, Screen, UiAction, View};
 
@@ -40,28 +40,13 @@ const TABLE_Y: f32 = 0.02;
 pub mod market_mat {
     use bevy::math::Vec2;
 
-    pub const SIZE: Vec2 = Vec2::new(10.445, 5.807);
+    pub const SIZE: Vec2 = Vec2::new(10.445, 4.2);
     pub const DECK_X: f32 = -4.355;
     pub const FIRST_SLOT_X: f32 = -2.77;
     pub const SLOT_STEP: f32 = 1.385;
     pub const SLOTS: usize = 5;
     pub const DISCARD_X: f32 = 4.355;
     pub const ROW_STEP: f32 = 1.819;
-}
-
-/// Layout of `ArmyBoard.svg` in world units (1000 SVG units each), relative to
-/// the board's centre.
-pub mod army_board {
-    use bevy::math::Vec2;
-
-    pub const SIZE: Vec2 = Vec2::new(6.64, 3.08);
-    /// Card slot centres: two for melee (swords), then two for ranged (bows).
-    pub const SLOT_X: [f32; 4] = [-1.02, 0.21, 1.44, 2.63];
-    pub const SLOT_TOP: f32 = -0.987;
-    /// Room below the first card for the stacked ones.
-    pub const STACK: f32 = 0.9;
-    /// Longest stack that still shows every card's stats.
-    pub const FULL_STACK: usize = 5;
 }
 
 /// Hover behaviour of a table card: rise toward the camera and grow a little.
@@ -85,7 +70,7 @@ pub fn label(commands: &mut Commands, fonts: &Fonts, view: View, pos: Vec3, text
         StationLabel(view),
         WorldLabel { pos, views: match view {
             View::Combat => &[View::Combat],
-            _ => &[View::Market, View::Deck, View::Army],
+            _ => &[View::Market, View::Deck, View::Heroes],
         } },
         Node { position_type: PositionType::Absolute, padding: UiRect::axes(px(10), px(3)), border_radius: BorderRadius::all(px(8)), ..default() },
         BackgroundColor(Color::srgba(0.05, 0.07, 0.05, 0.82)),
@@ -114,17 +99,14 @@ fn build_stations(
     mut keys: Local<[String; 3]>,
 ) {
     let (Some(view), Some(assets), Some(ca)) = (&client.view, &client.assets, ca) else { return };
-    let step = play.sel.as_ref().map(|s| compute_step(s, assets, view));
+    let step = play.sel.as_ref().map(|s| compute_step(s, assets));
     let res_sig = format!("{:?}", view.players[view.for_player].resources);
     let sel_sig = format!("{:?}|{:?}", step, play.sel.as_ref().map(|s| &s.action));
-    let market_key = format!("{:?}|{:?}|{:?}|{res_sig}|{sel_sig}", view.market.hands, view.market.discards, view.market.decks.values().map(|d| d.len()).collect::<Vec<_>>());
+    let market_key = format!("{:?}|{:?}|{}|{res_sig}|{sel_sig}", view.market.hand, view.market.discard.last(), view.market.deck_count);
     let deck_key = format!("{:?}|{:?}|{:?}|{:?}|{sel_sig}", view.me.deck, view.me.discard.iter().map(|c| c.uid).collect::<Vec<_>>(), view.me.reserved.iter().map(|c| c.uid).collect::<Vec<_>>(), view.me.destroyed.len());
-    let army_key = format!(
-        "{:?}|{sel_sig}",
-        view.tiles.values().filter(|t| t.state != TileState::FaceDown).map(|t| (t.coord, &t.armies)).collect::<Vec<_>>()
-    );
-    let new_keys = [market_key, deck_key, army_key];
-    for (i, v) in [View::Market, View::Deck, View::Army].into_iter().enumerate() {
+    let heroes_key = format!("{:?}|{:?}|{:?}|{sel_sig}", view.tiles.values().map(|t| &t.heroes).collect::<Vec<_>>(), view.me.stash, play.equip);
+    let new_keys = [market_key, deck_key, heroes_key];
+    for (i, v) in [View::Market, View::Deck, View::Heroes].into_iter().enumerate() {
         if keys[i] == new_keys[i] {
             continue;
         }
@@ -147,7 +129,7 @@ fn build_stations(
             .with_children(|root| match v {
                 View::Market => market(root, &mut sp, view, assets, &play, step, &mut new_labels),
                 View::Deck => deck(root, &mut sp, view, assets, &play, step, &mut new_labels),
-                View::Army => rig.army_bottom = center.z + armies(root, &mut sp, view, assets, step, &mut new_labels),
+                View::Heroes => rig.heroes_bottom = center.z + heroes(root, &mut sp, view, assets, &play, step, &mut new_labels),
                 _ => {}
             });
         for (pos, text, color, size) in new_labels {
@@ -158,7 +140,7 @@ fn build_stations(
 
 pub type Labels = Vec<(Vec3, String, Color, f32)>;
 
-fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, play: &Play, step: Option<Step>, labels: &mut Labels) {
+fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &AssetPack, play: &Play, step: Option<Step>, labels: &mut Labels) {
     let filter = match step {
         Some(Step::Market(f)) => Some(f),
         _ => None,
@@ -166,46 +148,49 @@ fn market(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
     let hv = hover_of(&assets.ui.market);
     let buyer = play.sel.as_ref().and_then(|s| assets.card(&s.config_id));
     let discount = buyer.and_then(|c| c.parsed.effect.buy_from_market.as_ref()).map(|m| m.discount.clone()).unwrap_or_default();
-    for (row, kind) in CardKind::ALL.into_iter().enumerate() {
-        let z = (row as f32 - 1.0) * market_mat::ROW_STEP;
-        let deck_n = view.market.decks.get(kind.as_str()).map(|d| d.len()).unwrap_or(0);
-        // Empty piles are left out: the mat already draws the slot.
-        if deck_n > 0 {
-            sp.pile(root, kind, deck_n, Vec3::new(market_mat::DECK_X, TABLE_Y, z), ());
-        }
-        let hand = view.market.hand(kind);
+    let label_z = H * 0.42;
+    // Empty piles are left out: the mat already draws the slot.
+    if view.market.deck_count > 0 {
+        sp.pile(root, CardKind::Action, view.market.deck_count, Vec3::new(market_mat::DECK_X, TABLE_Y, 0.0), ());
+    }
+    labels.push((Vec3::new(market_mat::DECK_X, 0.3, label_z), format!("Deck · {}", view.market.deck_count), GOLD, 13.0));
+
+    let hand = &view.market.hand;
+    let rows: Vec<_> = hand.chunks(hand.len().div_ceil(2).max(market_mat::SLOTS)).collect();
+    for (row, cards) in rows.iter().enumerate() {
+        let z = (row as f32 - 0.5) * market_mat::ROW_STEP;
         // More cards than the mat has slots overlap instead of running into the discard.
-        let step = spread(hand.len(), market_mat::SLOT_STEP * (market_mat::SLOTS - 1) as f32, market_mat::SLOT_STEP);
-        for (i, id) in hand.iter().enumerate() {
+        let step = spread(cards.len(), market_mat::SLOT_STEP * (market_mat::SLOTS - 1) as f32, market_mat::SLOT_STEP);
+        for (i, card) in cards.iter().enumerate() {
+            let index = row * rows[0].len() + i;
             let mut total = buyer.map(|c| c.parsed.cost.clone()).unwrap_or_default();
-            total.add_all(&assets.market_price(kind, id).unwrap_or_default().discounted(&discount));
-            let can = filter.is_some_and(|f| f.is_none_or(|k| k == kind)) && affordable(view, &total);
+            total.add_all(&assets.market_price(card.kind, &card.id).unwrap_or_default().discounted(&discount));
+            let can = filter.is_some_and(|f| f.is_none_or(|k| k == card.kind)) && affordable(view, &total);
             let glow = if can { GlowState::Flash } else { GlowState::None };
             let x = market_mat::FIRST_SLOT_X + i as f32 * step;
-            let key = CardKey { kind, id: id.clone(), price: kind == CardKind::Action };
-            sp.card(root, key, table_card(x, z, i as f32 * 0.002, hv, glow), filter.is_some() && !can, (UiAction::Market(kind, i),));
+            let key = CardKey { kind: card.kind, id: card.id.clone(), price: true, uses: None };
+            sp.card(root, key, table_card(x, z, i as f32 * 0.002, hv, glow), filter.is_some() && !can, (UiAction::Market(index),));
         }
-        // Discard pile: top card face up on a stack as tall as the cards below it.
-        let Some(discards) = view.market.discards.get(kind.as_str()) else { continue };
-        let label_z = z + H * 0.42;
-        labels.push((Vec3::new(market_mat::DECK_X, 0.3, label_z), format!("Deck · {deck_n}"), GOLD, 13.0));
-        labels.push((Vec3::new(market_mat::DISCARD_X, 0.3, label_z), format!("Discard · {}", discards.len()), GOLD, 13.0));
-        let Some(top) = discards.last() else { continue };
-        let mut height = 0.0;
-        if discards.len() > 1 {
-            sp.pile(root, kind, discards.len() - 1, Vec3::new(market_mat::DISCARD_X, TABLE_Y, z), ());
-            height = pile_height(discards.len() - 1);
-        }
-        let card = table_card(market_mat::DISCARD_X, z, height, hv, GlowState::None);
-        sp.card(root, CardKey { kind, id: top.clone(), price: false }, card, true, ());
     }
+
+    // Discard pile: top card face up on a stack as tall as the cards below it.
+    let discard = &view.market.discard;
+    labels.push((Vec3::new(market_mat::DISCARD_X, 0.3, label_z), format!("Discard · {}", discard.len()), GOLD, 13.0));
+    let Some(top) = discard.last() else { return };
+    let mut height = 0.0;
+    if discard.len() > 1 {
+        sp.pile(root, CardKind::Action, discard.len() - 1, Vec3::new(market_mat::DISCARD_X, TABLE_Y, 0.0), ());
+        height = pile_height(discard.len() - 1);
+    }
+    let key = CardKey { kind: top.kind, id: top.id.clone(), price: false, uses: None };
+    sp.card(root, key, table_card(market_mat::DISCARD_X, 0.0, height, hv, GlowState::None), true, ());
 }
 
 fn spread(n: usize, max_width: f32, max_step: f32) -> f32 {
     if n <= 1 { max_step } else { (max_width / (n - 1) as f32).min(max_step) }
 }
 
-fn deck(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, play: &Play, step: Option<Step>, labels: &mut Labels) {
+fn deck(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &AssetPack, play: &Play, step: Option<Step>, labels: &mut Labels) {
     let cfg = &assets.ui.deck;
     let hv = hover_of(cfg);
     let max_step = W * cfg.card_spacing;
@@ -219,7 +204,7 @@ fn deck(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, asse
     labels.push((Vec3::new(left, 0.5, z0 - H * 0.62), format!("Draw pile · {}", view.me.deck.len()), GOLD, 14.0));
     let s = spread(view.me.deck.len(), width, max_step);
     for (i, id) in view.me.deck.iter().enumerate() {
-        let key = CardKey { kind: CardKind::Action, id: id.clone(), price: false };
+        let key = CardKey::action(id);
         sp.card(root, key, table_card(first + i as f32 * s, z0, i as f32 * 0.004, hv, GlowState::None), false, ());
     }
     // Row 2: discard pile cards, pile on the right.
@@ -228,7 +213,7 @@ fn deck(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, asse
     for (i, c) in view.me.discard.iter().enumerate() {
         let picked = play.sel.as_ref().is_some_and(|s| s.action.cards.contains(&c.uid));
         let glow = if picked { GlowState::Selected } else if destroying { GlowState::Flash } else { GlowState::None };
-        let key = CardKey { kind: CardKind::Action, id: c.config_id.clone(), price: false };
+        let key = CardKey::action(&c.config_id);
         let x = first + i as f32 * s;
         if destroying {
             sp.card(root, key, table_card(x, z1, i as f32 * 0.004, hv, glow), false, (UiAction::PileCard(c.uid),));
@@ -243,7 +228,7 @@ fn deck(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, asse
     let z2 = cfg.row_spacing;
     labels.push((Vec3::new(left, 0.5, z2 - H * 0.62), format!("Stored {}/{}", view.me.reserved.len(), view.me.reserve_slots), GOLD, 14.0));
     for (i, c) in view.me.reserved.iter().enumerate() {
-        let key = CardKey { kind: CardKind::Action, id: c.config_id.clone(), price: false };
+        let key = CardKey::action(&c.config_id);
         sp.card(root, key, table_card(left + i as f32 * max_step, z2, 0.0, hv, GlowState::None), false, (UiAction::HandCard(c.uid),));
     }
     if !view.me.destroyed.is_empty() {
@@ -251,45 +236,58 @@ fn deck(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, asse
         labels.push((Vec3::new(dx, 0.5, z2 - H * 0.62), format!("Destroyed · {}", view.me.destroyed.len()), MUTED, 13.0));
         let s = spread(view.me.destroyed.len(), 6.0, max_step);
         for (i, c) in view.me.destroyed.iter().enumerate() {
-            let key = CardKey { kind: CardKind::Action, id: c.config_id.clone(), price: false };
+            let key = CardKey::action(&c.config_id);
             sp.card(root, key, table_card(dx + i as f32 * s, z2, i as f32 * 0.004, hv, GlowState::None), true, ());
         }
     }
 }
 
-fn armies(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &rexsilvae_shared::assets::AssetPack, step: Option<Step>, labels: &mut Labels) -> f32 {
+/// Every hero in play, yours first, with your stash above them. Returns where
+/// the list ends.
+fn heroes(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &AssetPack, play: &Play, step: Option<Step>, labels: &mut Labels) -> f32 {
     let valid: Vec<u64> = match step {
-        Some(Step::Army { on_land }) => valid_armies(view, on_land),
+        Some(Step::Hero) => valid_heroes(view),
         _ => vec![],
     };
-    let _ = TileTarget::Build;
-    let mut sides: Vec<Side> = vec![Side::Player(view.for_player)];
+    let me = Side::Player(view.for_player);
+    let mut sides: Vec<Side> = vec![me];
     sides.extend(view.players.iter().filter(|p| p.id != view.for_player).map(|p| Side::Player(p.id)));
     sides.push(Side::Neutral);
     let quad = sp.meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5)));
     // Boards sit in a fixed grid; each side starts a new row.
     const COLUMNS: usize = 3;
     const GAP: f32 = 0.6;
-    let size = army_board::SIZE;
+    let size = hero_board::SIZE;
     let left = -(COLUMNS as f32 * size.x + (COLUMNS - 1) as f32 * GAP) / 2.0;
-    let mut z = -3.6;
+    let mut z = -3.9;
+    let hint = if view.me.stash.is_empty() { "Stash · empty (items you buy or find land here)" } else { "Stash · click an item, then a hero" };
+    labels.push((Vec3::new(left + 2.0, 0.3, z - 0.95), hint.into(), GOLD, 13.0));
+    let hover = hover_of_heroes(assets);
+    let spacing = spread(view.me.stash.len(), 18.0, W * 1.12);
+    for (i, item) in view.me.stash.iter().enumerate() {
+        let glow = if play.equip == Some(item.uid) { GlowState::Selected } else { GlowState::None };
+        let card = table_card(left + W / 2.0 + i as f32 * spacing, z, i as f32 * 0.004, hover, glow);
+        sp.card(root, item_key(item), card, item.uses == 0, (UiAction::Item(item.uid),));
+    }
+    z += 1.5;
     for side in sides {
-        let list: Vec<&Army> = view
-            .tiles
-            .values()
-            .filter(|t| t.state != TileState::FaceDown)
-            .flat_map(|t| t.armies.iter().filter(|a| a.owner == side))
-            .collect();
-        if list.is_empty() && side == Side::Neutral {
+        let mut list: Vec<(&Hero, _)> = view.tiles.values().flat_map(|t| t.heroes.iter().filter(|h| h.owner == side).map(move |h| (h, t.coord))).collect();
+        list.sort_by_key(|(h, _)| h.index);
+        if list.is_empty() {
             continue;
         }
         for row in list.chunks(COLUMNS) {
-            for (col, army) in row.iter().enumerate() {
-                let flash = valid.contains(&army.id);
-                let border = flash.then(|| sp.ca.glow_mat.clone());
-                let look = PlateLook { border, click: flash, hits: None };
+            for (col, (hero, at)) in row.iter().enumerate() {
+                let flash = valid.contains(&hero.id) || can_equip(view, assets, play, hero);
                 let x = left + col as f32 * (size.x + GAP) + size.x / 2.0;
-                plate(root, sp, assets, view, army, Vec3::new(x, 0.0, z + size.y / 2.0), &quad, look, labels);
+                let look = PlateLook {
+                    border: flash.then(|| sp.ca.glow_mat.clone()),
+                    click: flash,
+                    items: (side == me).then_some(ItemLook { flash: vec![], selected: play.equip }),
+                };
+                let center = Vec3::new(x, 0.0, z + size.y / 2.0);
+                plate(root, sp, assets, BoardFace::new(view, assets, hero, &Effects::default()), hero, center, &quad, look);
+                labels.push((center + Vec3::new(0.0, 0.2, size.y / 2.0 + 0.2), format!("{} at {at}", crate::cards::hero_title(view, assets, hero)), INK, 11.0));
             }
             z += size.y + 1.0;
         }
@@ -298,67 +296,47 @@ fn armies(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
     z
 }
 
-/// Unit indices for the two slots of a class: each type stays together, and
-/// long stacks spill into the other slot.
-fn columns(army: &Army, assets: &rexsilvae_shared::assets::AssetPack, melee: bool) -> [Vec<usize>; 2] {
-    let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
-    for (i, u) in army.units.iter().enumerate() {
-        if (assets.unit_class(&u.config_id) == UnitClass::Melee) != melee {
-            continue;
-        }
-        match groups.iter_mut().find(|(id, _)| *id == u.config_id) {
-            Some((_, v)) => v.push(i),
-            None => groups.push((&u.config_id, vec![i])),
-        }
-    }
-    groups.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
-    let mut cols: [Vec<usize>; 2] = Default::default();
-    for (_, units) in groups {
-        let shorter = usize::from(cols[1].len() < cols[0].len());
-        cols[shorter].extend(units);
-    }
-    loop {
-        let long = usize::from(cols[1].len() > cols[0].len());
-        if cols[long].len() <= army_board::FULL_STACK || cols[long].len() - cols[1 - long].len() < 2 {
-            return cols;
-        }
-        let moved = cols[long].pop().unwrap();
-        cols[1 - long].push(moved);
-    }
+fn hover_of_heroes(assets: &AssetPack) -> Hover {
+    let a = &assets.ui.heroes;
+    Hover(Vec3::new(0.0, a.hover_lift, a.hover_lift * 0.6), a.hover_scale)
 }
 
-/// Damage being assigned to a board's units.
-pub struct Hits<'a> {
-    /// Units that may take the next point.
-    pub legal: &'a [usize],
-    /// Points already assigned, per unit.
-    pub damage: &'a [(usize, i32)],
+fn item_key(item: &ItemInstance) -> CardKey {
+    CardKey { kind: CardKind::Item, id: item.config_id.clone(), price: false, uses: Some(item.uses) }
 }
 
-/// How an army board is presented.
+/// Clickable items on a board.
+pub struct ItemLook {
+    /// Items waiting to be chosen. Empty = all are clickable, none flash.
+    pub flash: Vec<u64>,
+    pub selected: Option<u64>,
+}
+
+/// How a hero board is presented.
 #[derive(Default)]
-pub struct PlateLook<'a> {
+pub struct PlateLook {
     /// Frame around the board.
     pub border: Option<Handle<StandardMaterial>>,
-    /// Clicking the board selects the army.
+    /// Clicking the board selects the hero.
     pub click: bool,
-    /// Present while this board's units take damage.
-    pub hits: Option<Hits<'a>>,
+    pub items: Option<ItemLook>,
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn plate(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, assets: &rexsilvae_shared::assets::AssetPack, view: &GameView, army: &Army, center: Vec3, quad: &Handle<Mesh>, look: PlateLook, labels: &mut Labels) {
+pub fn plate(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, assets: &AssetPack, face: BoardFace, hero: &Hero, center: Vec3, quad: &Handle<Mesh>, look: PlateLook) {
     let slab = sp.ca.slab.clone();
+    let hover = hover_of_heroes(assets);
+    let size = hero_board::SIZE;
     let mut plate = root.spawn((Transform::from_translation(center), Visibility::default()));
     if look.click {
-        plate.insert(UiAction::Army(army.id));
+        plate.insert(UiAction::Hero(hero.id));
     }
     plate.with_children(|p| {
-        sp.board(p, BoardFace::new(view, assets, army), army_board::SIZE, quad.clone());
+        sp.board(p, face, size, quad.clone());
         if let Some(border) = look.border {
             // Four thin bars just outside the board's edges.
             const BAR: f32 = 0.07;
-            let (hw, hd) = (army_board::SIZE.x / 2.0 + BAR / 2.0, army_board::SIZE.y / 2.0 + BAR / 2.0);
+            let (hw, hd) = (size.x / 2.0 + BAR / 2.0, size.y / 2.0 + BAR / 2.0);
             for (at, size) in [
                 (Vec2::new(0.0, -hd), Vec2::new(2.0 * hw + BAR, BAR)),
                 (Vec2::new(0.0, hd), Vec2::new(2.0 * hw + BAR, BAR)),
@@ -369,36 +347,35 @@ pub fn plate(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, assets: &rexsilv
                 p.spawn((Mesh3d(slab.clone()), MeshMaterial3d(border.clone()), bar, Pickable::IGNORE));
             }
         }
-        // Unit cards cascade downward in their slots, so the stats along the
-        // bottom edge of every covered card stay readable.
-        let slots = columns(army, assets, true).into_iter().chain(columns(army, assets, false));
-        for (col, units) in slots.enumerate() {
-            let x = army_board::SLOT_X[col];
-            let n = units.len();
-            let step = if n <= 1 { 0.0 } else { assets.ui.army.cascade.min(army_board::STACK / (n - 1) as f32) };
-            for (k, &i) in units.iter().enumerate() {
-                let u = &army.units[i];
-                // Later cards sit higher on the board (lower z) and on top.
-                let cz = army_board::SLOT_TOP + 0.03 + H / 2.0 + (n - 1 - k) as f32 * step;
-                let a = &assets.ui.army;
-                let legal = look.hits.as_ref().is_some_and(|h| h.legal.contains(&i));
-                let hover = Hover(Vec3::new(0.0, a.hover_lift, a.hover_lift * 0.6), a.hover_scale);
-                let glow = if legal { GlowState::Flash } else { GlowState::None };
-                let card = table_card(x, cz, 0.05 + k as f32 * 0.006, hover, glow);
-                let key = CardKey { kind: CardKind::Unit, id: u.config_id.clone(), price: false };
-                let dealt = look.hits.as_ref().map_or(0, |h| h.damage.iter().filter(|(j, _)| *j == i).map(|(_, d)| d).sum::<i32>());
-                if look.hits.is_some() {
-                    sp.card(p, key, card, dealt >= u.hp, (UiAction::HitUnit(i),));
-                } else {
-                    sp.card(p, key, card, false, ());
+        let mut lay = |p: &mut ChildSpawnerCommands, key: CardKey, at: Vec2, scale: f32, glow: GlowState, dim: bool, action: Option<UiAction>| {
+            let mut card = table_card(at.x, at.y, 0.05, hover, glow);
+            card.rest.scale = Vec3::splat(scale);
+            match action {
+                Some(a) => sp.card(p, key, card, dim, a),
+                None => sp.card(p, key, card, dim, ()),
+            };
+        };
+        let key = CardKey { kind: CardKind::Hero, id: hero.config_id.clone(), price: false, uses: None };
+        lay(p, key, hero_board::HERO_AT, hero_board::HERO_SCALE, GlowState::None, false, None);
+        let mut utilities = 3;
+        for item in &hero.items {
+            let slot = match assets.item(&item.config_id).map(|i| i.required.slot) {
+                Some(Slot::Primary) => 0,
+                Some(Slot::Secondary) => 1,
+                Some(Slot::Armor) => 2,
+                _ => {
+                    utilities += 1;
+                    utilities - 1
                 }
-                let max = assets.unit(&u.config_id).map(|c| c.stats.hp).unwrap_or(u.hp);
-                if dealt > 0 || u.hp < max {
-                    let text = if dealt > 0 { format!("♥{} → {}", u.hp, u.hp - dealt) } else { format!("♥{}/{max}", u.hp) };
-                    let color = if dealt > 0 { FLASH } else { Color::srgb(1.0, 0.5, 0.45) };
-                    labels.push((center + Vec3::new(x + W * 0.2, 0.3, cz + H * 0.42), text, color, if dealt > 0 { 15.0 } else { 11.0 }));
-                }
-            }
+            };
+            let Some(at) = hero_board::SLOTS.get(slot) else { continue };
+            let (glow, action) = match &look.items {
+                Some(l) if l.selected == Some(item.uid) => (GlowState::Selected, true),
+                Some(l) if l.flash.contains(&item.uid) => (GlowState::Flash, true),
+                Some(l) => (GlowState::None, l.flash.is_empty()),
+                None => (GlowState::None, false),
+            };
+            lay(p, item_key(item), *at, hero_board::ITEM_SCALE, glow, item.uses == 0, action.then_some(UiAction::Item(item.uid)));
         }
     });
 }

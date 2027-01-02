@@ -1,10 +1,10 @@
 [Required]
 title = "Corpse Bloom"
-description = "<recruit> 2 Sporebloated Shamblers into one of your armies."
+description = "A Sporebloated Shambler joins you where one of your heroes stands."
 tier = 3
 ilustration = "./ilustration.png"
 accent = "#8e44ad"
-view = "army"
+view = "map"
 flavor = "Last week's casualties, this week's vanguard."
 market = true
 copies = 1
@@ -15,8 +15,8 @@ ap = 2
 food = 4
 
 [Effect]
-recruit = { unit = "fungal_shambler", count = 2 }
+recruit = { hero = "fungal_shambler", count = 1 }
 
 [Buy]
-food = 6
-wood = 2
+food = 4
+wood = 1

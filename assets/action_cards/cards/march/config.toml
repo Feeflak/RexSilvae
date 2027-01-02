@@ -1,21 +1,20 @@
 [Required]
 title = "March"
-description = "<move> one of your armies up to 2 revealed tiles."
+description = "<move> one hero up to 2 tiles."
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#5d8a4e"
 view = "map"
 flavor = "Left paw, right paw, repeat."
 market = true
-copies = 2
+copies = 3
 faction = ""
 
 [Play]
 ap = 1
-food = 2
 
 [Effect]
 move = 2
 
 [Buy]
-food = 3
+food = 2

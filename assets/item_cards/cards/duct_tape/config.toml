@@ -1,0 +1,19 @@
+[Required]
+title = "Duct Tape"
+slot = "utility"
+uses = 2
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#5f8a4f"
+flavor = "If it moves and should not."
+copies = 2
+
+[[Action]]
+name = "Tape It Up"
+target = "friend"
+repair = 2
+second_action = true
+
+[Buy]
+wood = 3
+salt = 1

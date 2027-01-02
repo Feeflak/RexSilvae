@@ -1,0 +1,17 @@
+[Required]
+title = "Healing Herbs"
+slot = "utility"
+uses = 2
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5f8a4f"
+flavor = "Bitter. That is how you know."
+copies = 2
+
+[[Action]]
+name = "Chew"
+target = "friend"
+apply = { regeneration = 3 }
+
+[Buy]
+food = 3

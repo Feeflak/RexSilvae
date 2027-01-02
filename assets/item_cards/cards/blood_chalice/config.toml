@@ -1,0 +1,19 @@
+[Required]
+title = "Blood Chalice"
+slot = "secondary"
+uses = 3
+classes = ["blood_occultist"]
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#3f6f8f"
+flavor = "Drink up. You will feel stronger, briefly."
+copies = 1
+
+[[Action]]
+name = "Blood Pact"
+target = "friend"
+apply = { strength = 4, bleeding = 1 }
+
+[Buy]
+food = 3
+salt = 1

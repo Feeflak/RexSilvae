@@ -1,0 +1,18 @@
+[Required]
+title = "Tomb of the Hollow King"
+description = "The last Rex Silvae sleeps here, under a very large bear."
+level = 2
+weight = 1
+item_tiers = [2, 3]
+
+[Guards]
+bear_den = 1
+
+[Loot]
+steel = 1
+salt = 5
+metal = 3
+
+[Nodes]
+salt_lick = 1
+iron_seam = 1

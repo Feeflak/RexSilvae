@@ -1,0 +1,20 @@
+[Required]
+title = "Scutum Shield"
+slot = "secondary"
+uses = 5
+classes = ["paladin"]
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#3f6f8f"
+flavor = "A door with ambitions."
+copies = 1
+
+[[Action]]
+name = "Brace"
+target = "self"
+apply = { defense = 5 }
+retaliate = 2
+
+[Buy]
+wood = 5
+metal = 1

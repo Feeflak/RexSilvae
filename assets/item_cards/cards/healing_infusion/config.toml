@@ -1,0 +1,18 @@
+[Required]
+title = "Healing Infusion"
+slot = "utility"
+uses = 2
+tier = 2
+ilustration = "./ilustration.png"
+accent = "#5f8a4f"
+flavor = "Steep for five minutes, or a war."
+copies = 1
+
+[[Action]]
+name = "Drink"
+target = "friend"
+apply = { regeneration = 5 }
+
+[Buy]
+food = 4
+salt = 1

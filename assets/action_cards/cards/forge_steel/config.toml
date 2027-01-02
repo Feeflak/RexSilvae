@@ -1,6 +1,6 @@
 [Required]
 title = "Forge Steel"
-description = "Convert 2 <wood> + 2 <metal> into 1 <steel>, up to twice."
+description = "Convert 2 <wood> + 1 <metal> into 1 <steel>, up to twice."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#b7950b"
@@ -13,7 +13,7 @@ faction = "mole_guild"
 ap = 1
 
 [Effect]
-convert = { from = { wood = 4, metal = 2 }, to = { steel = 1 }, times = 2 }
+convert = { from = { wood = 2, metal = 1 }, to = { steel = 1 }, times = 2 }
 
 [Buy]
 metal = 2
