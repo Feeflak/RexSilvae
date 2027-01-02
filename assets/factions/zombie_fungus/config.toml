@@ -8,6 +8,7 @@ ilustration = "./ilustration.png"
 [Palace]
 title = "The Spore Throne"
 ap = 3
+food = 1
 
 [Start]
 food = 7
@@ -17,7 +18,7 @@ wood = 2
 draw_per_round = 5
 
 [StartingDeck]
-cards = { march = 3, shambling_horde = 1, raise_the_dead = 2, spore_bloom = 1, mycelial_network = 1, forage = 1, search_the_ruins = 1, trade_caravan = 2 }
+cards = { march = 3, shambling_horde = 1, raise_the_dead = 2, spore_bloom = 1, field_repairs = 2, search_the_ruins = 1, trade_caravan = 2 }
 
 [Hooks]
 combat_food = 3

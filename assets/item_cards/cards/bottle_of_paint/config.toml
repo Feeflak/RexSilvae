@@ -15,4 +15,8 @@ target = "enemy"
 apply = { marked = 2 }
 
 [Buy]
-food = 3
+food = 4
+
+# Cost of mending it with a repair card.
+[Repair]
+food = 1

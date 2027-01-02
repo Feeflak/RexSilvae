@@ -1,10 +1,10 @@
 [Required]
 title = "Master Smith"
-description = "<repair> every weapon and armor of one hero completely."
+description = "<repair> one item completely for 2 <wood> and 1 <metal> less than its repair cost."
 tier = 3
 ilustration = "./ilustration.png"
 accent = "#8e44ad"
-view = "map"
+view = "heroes"
 flavor = "Good as new. Better, in places."
 market = true
 copies = 1
@@ -12,11 +12,10 @@ faction = ""
 
 [Play]
 ap = 1
-metal = 1
 
 [Effect]
-repair_hero = 20
+repair_item = { discount = { wood = 2, metal = 1 } }
 
 [Buy]
-wood = 2
-metal = 2
+wood = 4
+metal = 3

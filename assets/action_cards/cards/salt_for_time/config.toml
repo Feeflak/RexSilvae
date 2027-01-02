@@ -16,4 +16,4 @@ convert = { from = { salt = 4 }, to = { ap = 2 }, times = 1 }
 draw = 1
 
 [Buy]
-salt = 4
+salt = 7

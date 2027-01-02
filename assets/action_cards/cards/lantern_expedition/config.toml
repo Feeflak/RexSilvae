@@ -11,11 +11,11 @@ copies = 1
 faction = ""
 
 [Play]
-food = 1
+food = 3
 
 [Effect]
 explore = true
 draw = 2
 
 [Buy]
-food = 3
+food = 5

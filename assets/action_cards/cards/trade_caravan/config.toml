@@ -12,9 +12,10 @@ faction = ""
 
 [Play]
 ap = 1
+food = 2
 
 [Effect]
 buy_from_market = { kind = "any" }
 
 [Buy]
-food = 2
+food = 4

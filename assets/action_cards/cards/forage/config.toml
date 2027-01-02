@@ -16,4 +16,4 @@ ap = 1
 gain = { food = 3 }
 
 [Buy]
-food = 2
+food = 4

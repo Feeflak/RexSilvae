@@ -37,6 +37,8 @@ struct Face<'a> {
     /// Cost to play an action card.
     play: Option<Resources>,
     price: Resources,
+    /// Cost of mending an item with an action card.
+    repair: Option<Resources>,
     /// Strip along the bottom edge.
     strip: Vec<(String, Color)>,
 }
@@ -60,6 +62,7 @@ fn face<'a>(assets: &'a AssetPack, kind: CardKind, id: &str, uses: Option<i32>) 
                 art: (format!("action_cards/cards/{id}"), &c.required.ilustration),
                 play: Some(c.parsed.cost.clone()),
                 price: c.buy.abs(),
+                repair: None,
                 strip: vec![],
             }
         }
@@ -90,6 +93,7 @@ fn face<'a>(assets: &'a AssetPack, kind: CardKind, id: &str, uses: Option<i32>) 
                 art: (format!("item_cards/cards/{id}"), &c.required.ilustration),
                 play: None,
                 price: c.buy.abs(),
+                repair: c.repair_cost(&Resources::default()),
                 strip: vec![strip],
             }
         }
@@ -108,6 +112,7 @@ fn face<'a>(assets: &'a AssetPack, kind: CardKind, id: &str, uses: Option<i32>) 
                 art: (format!("hero_cards/cards/{id}"), &c.required.ilustration),
                 play: None,
                 price: c.buy.abs(),
+                repair: None,
                 strip: vec![
                     (format!("♥{}", c.stats.hp), Color::srgb(1.0, 0.55, 0.5)),
                     (format!("Init {}", c.stats.initiative), Color::srgb(0.75, 0.85, 1.0)),
@@ -187,6 +192,9 @@ pub fn spawn_card(parent: &mut ChildSpawnerCommands, ctx: &mut Ctx, kind: CardKi
             }
             if show_price {
                 cost(c, "Price", &face.price);
+            }
+            if let Some(repair) = &face.repair {
+                cost(c, "Repair", repair);
             }
             if !face.line.is_empty() {
                 c.spawn(txt(fonts, face.line.clone(), 8.8 * s, darken(accent, 0.75)));

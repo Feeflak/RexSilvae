@@ -1,6 +1,6 @@
 # Global tunables (GameDesignSpec section 2.3). Lobby settings may override some.
 [Settings]
-map_radius = 3
+map_radius = 2
 win_points = 5
 reserve_slots = 2
 # Most heroes a player can lead at once.

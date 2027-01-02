@@ -34,5 +34,5 @@ fire = true
 self_damage = 2
 
 [Buy]
-food = 10
-wood = 4
+food = 14
+wood = 6

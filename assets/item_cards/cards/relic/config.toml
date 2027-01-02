@@ -15,4 +15,5 @@ target = "team"
 clear = ["curse"]
 
 [Buy]
-salt = 3
+food = 2
+salt = 4

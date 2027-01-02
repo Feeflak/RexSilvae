@@ -16,4 +16,9 @@ apply = { defense = 2 }
 second_action = true
 
 [Buy]
-wood = 3
+food = 2
+wood = 4
+
+# Cost of mending it with a repair card.
+[Repair]
+wood = 1

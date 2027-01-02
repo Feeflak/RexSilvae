@@ -1,10 +1,10 @@
 [Required]
 title = "Field Repairs"
-description = "<repair> 3 uses of every weapon and armor one hero carries."
+description = "<repair> one item completely. Pay the repair cost printed on it."
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#5d8a4e"
-view = "map"
+view = "heroes"
 flavor = "Every rivet accounted for."
 market = true
 copies = 3
@@ -12,10 +12,9 @@ faction = ""
 
 [Play]
 ap = 1
-wood = 1
 
 [Effect]
-repair_hero = 3
+repair_item = true
 
 [Buy]
-wood = 2
+wood = 4

@@ -12,9 +12,11 @@ faction = "raccoons"
 
 [Play]
 ap = 1
+food = 1
+salt = 1
 
 [Effect]
 buy_from_market = { kind = "any", discount = { salt = 3 } }
 
 [Buy]
-salt = 3
+salt = 5

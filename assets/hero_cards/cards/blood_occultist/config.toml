@@ -31,5 +31,5 @@ damage_per = { effect = "bleeding", times = 2 }
 leech = 50
 
 [Buy]
-food = 10
-wood = 4
+food = 14
+wood = 6

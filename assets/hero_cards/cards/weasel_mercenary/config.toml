@@ -26,4 +26,5 @@ target = "enemy"
 apply = { daze = 2 }
 
 [Buy]
-salt = 8
+food = 4
+salt = 10

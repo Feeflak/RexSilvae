@@ -11,9 +11,10 @@ faction = ""
 
 [Play]
 ap = 1
+food = 1
 
 [Effect]
 gain = { wood = 2 }
 
 [Buy]
-food = 2
+food = 4

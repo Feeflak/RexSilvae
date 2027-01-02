@@ -33,6 +33,6 @@ clear = ["curse"]
 heal_self = 3
 
 [Buy]
-food = 11
+food = 15
 metal = 1
-wood = 2
+wood = 4

@@ -30,5 +30,5 @@ retaliate = 3
 retaliate_apply = { daze = 2 }
 
 [Buy]
-food = 12
-wood = 3
+food = 17
+wood = 5

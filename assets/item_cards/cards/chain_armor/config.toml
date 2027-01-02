@@ -9,4 +9,9 @@ flavor = "Jingles."
 copies = 3
 
 [Buy]
-metal = 3
+food = 2
+metal = 4
+
+# Cost of mending it with a repair card.
+[Repair]
+metal = 1

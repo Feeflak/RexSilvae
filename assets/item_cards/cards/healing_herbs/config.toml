@@ -14,4 +14,4 @@ target = "friend"
 apply = { regeneration = 3 }
 
 [Buy]
-food = 3
+food = 4

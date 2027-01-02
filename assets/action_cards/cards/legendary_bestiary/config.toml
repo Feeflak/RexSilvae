@@ -11,11 +11,12 @@ faction = ""
 
 [Play]
 ap = 2
-metal = 1
+food = 4
+metal = 2
 
 [Effect]
 boosters = { tier = 3, count = 2 }
 
 [Buy]
-metal = 3
+metal = 4
 steel = 1

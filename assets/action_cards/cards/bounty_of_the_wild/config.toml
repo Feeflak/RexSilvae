@@ -11,12 +11,12 @@ faction = ""
 
 [Play]
 ap = 1
-food = 2
+food = 4
 
 [Effect]
 boosters = { tier = 2, count = 2 }
 destroy_itself = true
 
 [Buy]
-food = 4
-wood = 2
+food = 7
+wood = 4

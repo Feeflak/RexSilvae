@@ -15,5 +15,10 @@ target = "self"
 parry = true
 
 [Buy]
-wood = 4
+food = 2
+wood = 6
 metal = 1
+
+# Cost of mending it with a repair card.
+[Repair]
+wood = 2

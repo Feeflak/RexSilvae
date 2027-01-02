@@ -91,6 +91,12 @@ impl GameState {
             let price = assets.market_price(pick.card.kind, &pick.card.id).ok_or("unknown market card")?;
             cost.add_all(&price.discounted(&spec.discount));
         }
+        if let Some(discount) = &e.repair_item {
+            let uid = a.item.ok_or("choose an item to repair")?;
+            let targets = targeting::repair_targets(&self.tiles, p, &player.stash, discount, assets);
+            let (_, price) = targets.iter().find(|(i, _)| *i == uid).ok_or("choose one of your worn weapons, secondaries or armors")?;
+            cost.add_all(price);
+        }
         if !player.resources.can_pay(&cost) {
             return Err(format!("not enough resources — {title} needs {}", cost.describe()));
         }
@@ -116,7 +122,7 @@ impl GameState {
                 return Err(match kind {
                     TileTarget::MoveDestination => format!("that tile is more than {reach} steps away"),
                     TileTarget::Ruin => "one of your heroes must stand on an unexplored ruin".into(),
-                    TileTarget::HeroTile => "choose a tile where one of your heroes stands".into(),
+                    TileTarget::HeroTile => "choose a tile where one of your heroes stands without enemies".into(),
                 });
             }
         }
@@ -480,11 +486,22 @@ impl GameState {
                 let max = crate::combat::stats(h, assets).hp;
                 let h = self.hero_mut(hero).unwrap();
                 h.hp = (h.hp + e.heal_hero.max(0)).min(max);
-                if e.repair_hero > 0 {
-                    for item in &mut h.items {
-                        if crate::combat::repairable(item, assets) {
-                            item.uses = (item.uses + e.repair_hero).min(assets.item(&item.config_id).unwrap().required.uses);
-                        }
+            }
+        }
+        if e.heal_all > 0 {
+            for h in self.tiles.values_mut().flat_map(|t| &mut t.heroes).filter(|h| h.owner == Side::Player(p)) {
+                h.hp = (h.hp + e.heal_all).min(crate::combat::stats(h, assets).hp);
+            }
+        }
+        if let (Some(discount), Some(uid)) = (&e.repair_item, a.item) {
+            let price = targeting::repair_targets(&self.tiles, p, &self.players[p].stash, discount, assets).into_iter().find(|(i, _)| *i == uid);
+            if let Some((_, price)) = price {
+                self.players[p].resources.pay(&price);
+                let carried = self.tiles.values_mut().flat_map(|t| &mut t.heroes).flat_map(|h| &mut h.items);
+                if let Some(item) = carried.chain(&mut self.players[p].stash).find(|i| i.uid == uid) {
+                    if let Some(c) = assets.item(&item.config_id) {
+                        item.uses = c.required.uses;
+                        summary.push(format!("{} is as good as new", c.required.title));
                     }
                 }
             }

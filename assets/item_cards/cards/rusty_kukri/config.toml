@@ -18,5 +18,10 @@ apply = { bleeding = 2 }
 chance = [{ effect = "infection", points = 1, hit = [3, 8] }]
 
 [Buy]
-wood = 3
+food = 2
+wood = 4
+metal = 1
+
+# Cost of mending it with a repair card.
+[Repair]
 metal = 1

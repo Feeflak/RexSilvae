@@ -14,5 +14,6 @@ target = "friend"
 repair = 5
 
 [Buy]
-wood = 4
+food = 2
+wood = 6
 metal = 1

@@ -11,9 +11,10 @@ faction = "mole_guild"
 
 [Play]
 ap = 1
+food = 1
 
 [Effect]
 convert = { from = { wood = 2, metal = 1 }, to = { steel = 1 }, times = 2 }
 
 [Buy]
-metal = 2
+metal = 3

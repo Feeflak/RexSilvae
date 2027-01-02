@@ -12,10 +12,10 @@ faction = ""
 
 [Play]
 ap = 1
-food = 1
+food = 3
 
 [Effect]
 heal_hero = 6
 
 [Buy]
-food = 3
+food = 5

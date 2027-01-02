@@ -12,10 +12,12 @@ faction = ""
 
 [Play]
 ap = 1
+food = 1
+wood = 2
 
 [Effect]
 store_card = 2
 
 [Buy]
-food = 3
-wood = 2
+food = 5
+wood = 4

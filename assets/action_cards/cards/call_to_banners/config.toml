@@ -1,6 +1,6 @@
 [Required]
 title = "Call to Banners"
-description = "Hire a hero from the market for 4 <food> less. Heroes start at your home."
+description = "Hire a hero from the market for 6 <food> less. Heroes start at your home."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#2e86c1"
@@ -12,10 +12,11 @@ faction = ""
 
 [Play]
 ap = 1
+food = 2
 
 [Effect]
-buy_from_market = { kind = "hero", discount = { food = 4 } }
+buy_from_market = { kind = "hero", discount = { food = 6 } }
 
 [Buy]
-food = 2
-wood = 1
+food = 4
+wood = 2

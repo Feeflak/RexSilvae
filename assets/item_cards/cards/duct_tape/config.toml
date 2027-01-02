@@ -15,5 +15,6 @@ repair = 2
 second_action = true
 
 [Buy]
-wood = 3
+food = 2
+wood = 4
 salt = 1

@@ -218,7 +218,7 @@ def icon(path: Path, emblem: str, color: str, size=128):
 
 # Emblem per action card effect, hero and item; anything else gets a star.
 EFFECTS = {"move": "boot", "explore": "eye", "buy_from_market": "chest", "convert": "coin", "steal": "coin", "recruit": "skull",
-           "add_node": "mushroom", "gather": "paw", "repair_hero": "anvil", "heal_hero": "cross", "destroy_from_deck": "discard",
+           "add_node": "mushroom", "gather": "paw", "repair_item": "anvil", "heal_all": "cross", "heal_hero": "cross", "destroy_from_deck": "discard",
            "store_card": "chest", "sell_cards": "coin", "draw": "scroll", "gain": "bolt"}
 HEROES = {"plague_doctor": "beak", "paladin": "helmet", "pyromaniac": "flame", "berserk": "axe", "rogue": "dagger", "blood_occultist": "drop"}
 ITEMS = {"rusty_kukri": "dagger", "soldering_iron": "flame", "axe": "axe", "hammer": "hammer", "dagger_set": "dagger", "mace": "hammer",

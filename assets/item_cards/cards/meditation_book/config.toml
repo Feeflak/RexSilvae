@@ -16,5 +16,9 @@ consume = { effect = "strength", times = 2 }
 apply = { stunned = 2 }
 
 [Buy]
-food = 3
+food = 4
+wood = 1
+
+# Cost of mending it with a repair card.
+[Repair]
 wood = 1

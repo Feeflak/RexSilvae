@@ -15,5 +15,5 @@ reduce = { bleeding = 3 }
 second_action = true
 
 [Buy]
-food = 2
+food = 3
 wood = 1

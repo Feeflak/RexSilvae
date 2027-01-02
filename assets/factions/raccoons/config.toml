@@ -8,6 +8,7 @@ ilustration = "./ilustration.png"
 [Palace]
 title = "The Glittering Trash Heap"
 ap = 2
+food = 1
 
 [Start]
 food = 4
@@ -18,7 +19,7 @@ salt = 6
 draw_per_round = 5
 
 [StartingDeck]
-cards = { march = 4, salt_for_time = 1, midnight_pawn_shop = 1, sticky_fingers = 1, dig_salt_mine = 1, forage = 1, search_the_ruins = 1, trade_caravan = 2 }
+cards = { march = 4, salt_for_time = 1, midnight_pawn_shop = 1, dig_salt_mine = 1, field_repairs = 2, search_the_ruins = 1, trade_caravan = 2 }
 
 [Hooks]
 gather_bonus = { salt = 1 }

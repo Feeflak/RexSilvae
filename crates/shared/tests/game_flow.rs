@@ -132,6 +132,60 @@ fn heroes_gather_what_has_piled_up() {
 }
 
 #[test]
+fn gathering_and_building_need_a_tile_free_of_enemies() {
+    let a = assets();
+    for card in ["foraging_party", "plant_orchard"] {
+        let mut s = arena();
+        rich(&mut s, 0);
+        let hero = place(&mut s, P0, "rogue", &[]);
+        let foe = place(&mut s, P1, "rogue", &[]);
+        let uid = give(&mut s, 0, card);
+        let e = a.card(card).unwrap().parsed.effect.clone();
+        let needs = e.targets();
+        let act = PlayAction { card_uid: uid, hero: needs.hero.then_some(hero), tile: needs.tile.map(|_| ARENA), ..Default::default() };
+        assert!(s.validate_play(0, &act, &a).is_err(), "{card}");
+        assert!(!needs.hero || !targeting::hero_targets(&s.tiles, 0, &e).contains(&hero));
+        s.tile_mut(ARENA).unwrap().heroes.retain(|h| h.id != foe);
+        s.validate_play(0, &act, &a).unwrap();
+    }
+}
+
+#[test]
+fn repair_cards_charge_the_price_printed_on_the_item() {
+    let a = assets();
+    let mut s = arena();
+    rich(&mut s, 0);
+    let hero = place(&mut s, P0, "berserk", &["hammer", "bandage"]);
+    for i in &mut s.hero_mut(hero).unwrap().items {
+        i.uses = 0;
+    }
+    let (hammer, bandage) = (s.hero(hero).unwrap().items[0].uid, s.hero(hero).unwrap().items[1].uid);
+    let uid = give(&mut s, 0, "field_repairs");
+    let act = |item| PlayAction { card_uid: uid, item: Some(item), ..Default::default() };
+    assert!(s.validate_play(0, &act(bandage), &a).is_err(), "consumables cannot be repaired");
+    s.players[0].resources.metal = 0;
+    assert!(s.validate_play(0, &act(hammer), &a).is_err(), "a hammer needs metal");
+    s.players[0].resources.metal = 5;
+    let before = s.players[0].resources.clone();
+    play(&mut s, 0, act(hammer));
+    assert_eq!(s.hero(hero).unwrap().items[0].uses, 7);
+    let after = &s.players[0].resources;
+    assert_eq!((before.wood - after.wood, before.metal - after.metal), (2, 1));
+}
+
+#[test]
+fn items_never_mend_by_waiting_but_heroes_heal() {
+    let a = assets();
+    let mut s = arena();
+    let hero = place(&mut s, P0, "berserk", &["axe"]);
+    let h = s.hero_mut(hero).unwrap();
+    (h.hp, h.items[0].uses) = (5, 1);
+    pass_all(&mut s, &a);
+    let h = s.hero(hero).unwrap();
+    assert_eq!((h.hp, h.items[0].uses), (7, 1));
+}
+
+#[test]
 fn the_whole_map_is_visible_and_ordinary_tiles_are_unguarded() {
     let s = new_game(&["raccoons", "cat_republic"], 7);
     let v = s.view_for(0, &assets(), &[true, true]);
@@ -616,6 +670,8 @@ fn starting_decks_have_twelve_cards_with_enough_movement() {
         assert_eq!(f.starting_deck.cards.values().sum::<i32>(), 12, "{id}");
         let moves: i32 = f.starting_deck.cards.iter().filter(|(c, _)| a.card(c).unwrap().parsed.effect.move_tiles.is_some()).map(|(_, n)| n).sum();
         assert!(moves >= 4, "{id}");
+        let repairs: i32 = f.starting_deck.cards.iter().filter(|(c, _)| a.card(c).unwrap().parsed.effect.repair_item.is_some()).map(|(_, n)| n).sum();
+        assert_eq!(repairs, 2, "{id}");
     }
     for e in a.events.values() {
         assert!(e.options.iter().any(|o| o.cost.is_empty()), "{} needs a free option", e.required.title);

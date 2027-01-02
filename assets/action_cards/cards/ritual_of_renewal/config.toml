@@ -12,12 +12,12 @@ faction = ""
 
 [Play]
 ap = 2
-food = 3
+food = 5
 metal = 1
 
 [Effect]
 destroy_from_deck = 2
 
 [Buy]
-food = 6
-metal = 2
+food = 10
+metal = 3

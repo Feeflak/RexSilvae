@@ -9,5 +9,10 @@ flavor = "Jingles expensively."
 copies = 1
 
 [Buy]
-metal = 3
+food = 4
+metal = 4
 steel = 1
+
+# Cost of mending it with a repair card.
+[Repair]
+metal = 2

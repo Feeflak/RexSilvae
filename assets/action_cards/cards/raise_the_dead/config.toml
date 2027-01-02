@@ -12,10 +12,10 @@ faction = "zombie_fungus"
 
 [Play]
 ap = 1
-food = 2
+food = 3
 
 [Effect]
 recruit = { hero = "dead_militia", count = 1 }
 
 [Buy]
-food = 2
+food = 4

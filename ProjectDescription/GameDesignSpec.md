@@ -14,7 +14,7 @@ Players lead a faction and a handful of heroes through a forest that is visible 
 |---|---|
 | Turn flow | Simultaneous turns inside a board round: one card or PASS per turn, until everyone has passed |
 | Ownership | None. The home tile only marks where new heroes arrive |
-| Income | Gathered by heroes at the end of a round, after the battles. Palaces only give AP |
+| Income | Gathered by heroes at the end of a round, after the battles. Palaces only give AP and 1 food |
 | Movement | Only with cards; any tile can be entered |
 | Armies | Every hero is its own token. Heroes of one player on the same tile fight as a team |
 | Combat | Secret orders every combat round, carried out by initiative. No round cap |
@@ -43,13 +43,13 @@ Players lead a faction and a handful of heroes through a forest that is visible 
 ## 3. Economy
 
 ### 3.1 Materials
-AP, Food, Wood, Metal, Steel, Salt. AP is refreshed every round and lost if unused; everything else is stored.
+AP, Food, Wood, Metal, Steel, Salt. AP is refreshed every round and lost if unused; everything else is stored. **Food** feeds almost every action (marching, exploring, trading, healing, hiring), **wood** and **metal** make and mend equipment, **salt** buys favours, **steel** the best armor. Every action card costs some material besides AP; the exceptions are Forage, so that food can always be found, and cards whose effect names its own price (repairs, Salt for Time).
 
 ### 3.2 Production and gathering
 At the end of every board round, after all battles:
 1. Every tile produces: the sum of its nodes is added to what already lies there. Nothing is lost if nobody comes, so a weak tile left alone for many rounds is worth a trip.
 2. Every tile held by heroes of a single player is gathered: that player takes **all** the materials and items lying on it, plus the faction's gathering bonus.
-3. Palaces give their AP.
+3. Palaces give their AP and 1 food, so that nobody is ever stranded without food to march.
 
 If several sides stand on a tile they fight first (section 6). A hero that retreated this round gathers nothing **[DEFAULT]**.
 
@@ -74,7 +74,7 @@ Level 2 has stronger guards and better loot. A lone starting hero can beat level
 3. **Battles** on every tile with two or more sides.
 4. **Win check:** +1 point for having a hero on the Heartwood.
 5. **Production and gathering** (3.2).
-6. **Recovery:** every hero regains its `regen`, wherever it stands. A player with no heroes left gets a new starting hero of their class, with its basic items, at home.
+6. **Recovery:** every hero regains its `regen`, wherever it stands; healing cards speed this up. A player with no heroes left gets a new starting hero of their class, with its basic items, at home.
 7. The market's unsold cards are discarded and a new hand is dealt; everyone draws a new hand.
 
 Items can be moved freely between your heroes and your stash at any time during step 1; this does not use up a turn.
@@ -108,7 +108,7 @@ There is no round cap: the battle ends when one side is dead or gone. From the 4
 3. If the rest would kill the hero, one of its items **must** take the whole hit and loses 1 use. The defender chooses which. The attack's effects still apply **[DEFAULT]**.
 4. Without a usable item, the hero dies.
 
-Using an item also costs 1 use. At 0 uses an item is broken: no actions, no bonuses, cannot take hits, until repaired by a toolbox, tape or action card.
+Using an item also costs 1 use. At 0 uses an item is broken: no actions, no bonuses, cannot take hits, until repaired. Outside battle only repair cards mend items, never waiting: the card mends one item completely and costs what the item's `[Repair]` table says (a Hammer: 2 wood, 1 metal). Utilities are consumables and cannot be repaired. Toolboxes and duct tape restore a few uses during a battle.
 
 ### 6.5 Effects
 At most 5 points each; cleared when the battle ends.
@@ -137,7 +137,7 @@ The Paladin resists bleeding: each time an attack would make it bleed, the bleed
 **Blood Occultist [DEFAULT]:** *Blood Price* (lose 2 HP, 5:3 for 3 bleeding) feeds *Hemorrhage* (2 damage per point of bleeding, healing half of it).
 
 ## 8. Cards and decks
-Starting decks have 12 cards, at least four of them movement; 5 are drawn per round and the rest of the hand is discarded at its end. Stored cards are kept between rounds. Effect keys are listed in `assets/README.md`.
+Starting decks have 12 cards, at least four of them movement and two of them Field Repairs. Cards that gather a tile or add a node to it need it free of enemies. Five cards are drawn per round and the rest of the hand is discarded at its end. Stored cards are kept between rounds. Effect keys are listed in `assets/README.md`.
 
 ## 9. Factions
 

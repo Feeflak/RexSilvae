@@ -12,11 +12,11 @@ faction = "zombie_fungus"
 
 [Play]
 ap = 2
-food = 4
+food = 6
 
 [Effect]
 recruit = { hero = "fungal_shambler", count = 1 }
 
 [Buy]
-food = 4
-wood = 1
+food = 7
+wood = 2

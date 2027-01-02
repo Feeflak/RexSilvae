@@ -15,5 +15,9 @@ target = "enemy"
 detonate = { effect = "bleeding", times = 3 }
 
 [Buy]
-food = 2
+food = 3
+salt = 1
+
+# Cost of mending it with a repair card.
+[Repair]
 salt = 1

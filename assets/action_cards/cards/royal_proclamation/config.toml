@@ -10,6 +10,7 @@ copies = 1
 faction = ""
 
 [Play]
+food = 5
 
 [Effect]
 gain = { ap = 4 }
@@ -17,5 +18,5 @@ draw = 2
 destroy_itself = true
 
 [Buy]
-food = 4
+food = 7
 steel = 1

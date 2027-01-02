@@ -8,6 +8,7 @@ ilustration = "./ilustration.png"
 [Palace]
 title = "The Undermarket"
 ap = 3
+food = 1
 
 [Start]
 food = 5
@@ -18,7 +19,7 @@ metal = 2
 draw_per_round = 5
 
 [StartingDeck]
-cards = { tunnel_march = 3, march = 1, deep_dig = 1, forge_steel = 1, forage = 2, field_repairs = 1, search_the_ruins = 1, trade_caravan = 2 }
+cards = { tunnel_march = 3, march = 1, deep_dig = 1, forge_steel = 1, forage = 1, field_repairs = 2, search_the_ruins = 1, trade_caravan = 2 }
 
 [Hooks]
 gather_bonus = { metal = 1 }

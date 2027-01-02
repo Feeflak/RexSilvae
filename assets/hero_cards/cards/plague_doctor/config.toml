@@ -31,5 +31,5 @@ chance = [{ effect = "infection", points = 1, hit = [3, 8] }]
 ignore_retaliation = true
 
 [Buy]
-food = 10
-wood = 4
+food = 14
+wood = 6

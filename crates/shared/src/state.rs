@@ -116,6 +116,9 @@ pub struct PlayAction {
     pub card_uid: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hero: Option<u64>,
+    /// Item to repair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tile: Option<HexCoord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -24,5 +24,10 @@ damage = 3
 leech = 100
 
 [Buy]
-wood = 2
+food = 2
+wood = 3
+metal = 1
+
+# Cost of mending it with a repair card.
+[Repair]
 metal = 1

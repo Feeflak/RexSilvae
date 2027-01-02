@@ -11,10 +11,11 @@ faction = ""
 
 [Play]
 ap = 1
+food = 1
 
 [Effect]
 convert = { from = { metal = 2, wood = 1 }, to = { steel = 1 }, times = 2 }
 
 [Buy]
-metal = 2
-wood = 3
+metal = 3
+wood = 5

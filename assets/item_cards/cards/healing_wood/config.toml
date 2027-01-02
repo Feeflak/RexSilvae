@@ -16,4 +16,5 @@ heal = 3
 clear = ["infection"]
 
 [Buy]
-wood = 4
+food = 2
+wood = 6

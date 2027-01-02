@@ -13,4 +13,9 @@ hp = 3
 initiative = -2
 
 [Buy]
-metal = 5
+food = 2
+metal = 7
+
+# Cost of mending it with a repair card.
+[Repair]
+metal = 2

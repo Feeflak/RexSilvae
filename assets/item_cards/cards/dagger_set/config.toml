@@ -23,5 +23,10 @@ hit = [3, 4]
 damage = 5
 
 [Buy]
-wood = 2
+food = 2
+wood = 3
+metal = 1
+
+# Cost of mending it with a repair card.
+[Repair]
 metal = 1

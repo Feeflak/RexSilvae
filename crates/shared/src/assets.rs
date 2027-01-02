@@ -706,8 +706,9 @@ pub struct EffectSpec {
     /// Permanently add a node to the tile of one of your heroes.
     pub add_node: Option<String>,
     pub heal_hero: i32,
-    /// Uses restored to every item of one hero that is not a utility.
-    pub repair_hero: i32,
+    pub heal_all: i32,
+    /// Mend one item completely for its `[Repair]` cost, less this discount.
+    pub repair_item: Option<Resources>,
     /// The chosen hero gathers its tile at once.
     pub gather: bool,
     pub sell_cards: Option<SellSpec>,
@@ -723,6 +724,7 @@ pub struct EffectSpec {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TargetNeeds {
     pub hero: bool,
+    pub item: bool,
     pub tile: Option<TileTarget>,
     pub cards: Option<CardPick>,
     pub market: bool,
@@ -735,7 +737,7 @@ pub enum TileTarget {
     MoveDestination,
     /// Unexplored ruin one of your heroes stands on.
     Ruin,
-    /// Any tile one of your heroes stands on.
+    /// A tile one of your heroes stands on, free of enemies.
     HeroTile,
 }
 
@@ -762,9 +764,10 @@ impl EffectSpec {
         } else if self.add_node.is_some() {
             t.tile = Some(TileTarget::HeroTile);
         }
-        if self.recruit.is_some() || self.heal_hero > 0 || self.repair_hero > 0 || self.gather {
+        if self.recruit.is_some() || self.heal_hero > 0 || self.gather {
             t.hero = true;
         }
+        t.item = self.repair_item.is_some();
         t.cards = if self.store_card > 0 {
             Some(CardPick::Store(self.store_card))
         } else if self.destroy_from_deck > 0 {
@@ -783,9 +786,9 @@ impl EffectSpec {
 }
 
 /// Keys understood in `[Effect]`.
-const EFFECT_KEYS: [&str; 22] = [
+const EFFECT_KEYS: [&str; 23] = [
     "move", "explore", "gain", "gain_per_hero", "convert", "draw", "discard", "boosters", "store_card",
-    "destroy_from_deck", "buy_from_market", "recruit", "add_node", "heal_hero", "repair_hero", "gather",
+    "destroy_from_deck", "buy_from_market", "recruit", "add_node", "heal_hero", "heal_all", "repair_item", "gather",
     "sell_cards", "steal", "purge_clog", "destroy_itself", "unplayable", "faction_hook",
 ];
 
@@ -813,7 +816,12 @@ impl CardConfig {
         e.store_card = int(&merged, "store_card").unwrap_or(0);
         e.destroy_from_deck = int(&merged, "destroy_from_deck").unwrap_or(0);
         e.heal_hero = int(&merged, "heal_hero").unwrap_or(0);
-        e.repair_hero = int(&merged, "repair_hero").unwrap_or(0);
+        e.heal_all = int(&merged, "heal_all").unwrap_or(0);
+        e.repair_item = match merged.get("repair_item") {
+            Some(Value::Boolean(true)) => Some(Resources::default()),
+            Some(Value::Table(t)) => Some(res_map(t.get("discount"))),
+            _ => None,
+        };
         e.gather = bool_val(&merged, "gather");
         e.purge_clog = int(&merged, "purge_clog").unwrap_or(0);
         e.self_destruct = bool_val(&merged, "destroy_itself") || bool_val(&merged, "self_destruct");
@@ -1209,6 +1217,9 @@ pub struct ItemConfig {
     pub actions: Vec<ActionSpec>,
     #[serde(rename = "Buy", default)]
     pub buy: Resources,
+    /// Cost of mending it with an action card. Consumables leave it out.
+    #[serde(rename = "Repair", default)]
+    pub repair: Option<Resources>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1235,6 +1246,11 @@ pub struct ItemRequired {
 }
 
 impl ItemConfig {
+    /// What a repair card costs for this item; `None` = cannot be repaired.
+    pub fn repair_cost(&self, discount: &Resources) -> Option<Resources> {
+        self.repair.as_ref().map(|r| r.abs().discounted(discount))
+    }
+
     pub fn fits_class(&self, class: &str) -> bool {
         self.required.classes.is_empty() || self.required.classes.iter().any(|c| c == class)
     }

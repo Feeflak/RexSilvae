@@ -15,5 +15,9 @@ target = "ally"
 heal_full = true
 
 [Buy]
-food = 3
+food = 4
 salt = 1
+
+# Cost of mending it with a repair card.
+[Repair]
+food = 2

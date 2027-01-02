@@ -26,6 +26,7 @@ pub struct Selection {
 pub enum Step {
     Market(Option<CardKind>),
     Hero,
+    Item,
     Tile(TileTarget, i32),
     Cards(CardPick),
     Opponent,
@@ -67,6 +68,9 @@ pub fn compute_step(sel: &Selection, assets: &AssetPack) -> Step {
     if needs.hero && a.hero.is_none() {
         return Step::Hero;
     }
+    if needs.item && a.item.is_none() {
+        return Step::Item;
+    }
     if let Some(k) = needs.tile {
         if a.tile.is_none() {
             return Step::Tile(k, e.move_tiles.unwrap_or(1));
@@ -83,8 +87,23 @@ pub fn compute_step(sel: &Selection, assets: &AssetPack) -> Step {
     Step::Ready
 }
 
-pub fn valid_heroes(view: &GameView) -> Vec<u64> {
-    targeting::own_heroes(&view.tiles, view.for_player).into_iter().map(|(id, _)| id).collect()
+pub fn valid_heroes(view: &GameView, assets: &AssetPack, sel: &Selection) -> Vec<u64> {
+    assets.card(&sel.config_id).map(|c| targeting::hero_targets(&view.tiles, view.for_player, &c.parsed.effect)).unwrap_or_default()
+}
+
+/// Items the selected card can repair, and the full price including the card.
+pub fn repair_prices(view: &GameView, assets: &AssetPack, sel: &Selection) -> Vec<(u64, Resources)> {
+    let Some(card) = assets.card(&sel.config_id) else { return vec![] };
+    let Some(discount) = &card.parsed.effect.repair_item else { return vec![] };
+    targeting::repair_targets(&view.tiles, view.for_player, &view.me.stash, discount, assets)
+        .into_iter()
+        .map(|(uid, price)| (uid, price.plus(&card.parsed.cost)))
+        .collect()
+}
+
+/// The ones among them I can pay for.
+pub fn valid_items(view: &GameView, assets: &AssetPack, sel: &Selection) -> Vec<u64> {
+    repair_prices(view, assets, sel).into_iter().filter(|(_, price)| affordable(view, price)).map(|(uid, _)| uid).collect()
 }
 
 pub fn valid_tiles(view: &GameView, sel: &Selection, kind: TileTarget, reach: i32) -> Vec<HexCoord> {
@@ -126,13 +145,17 @@ pub fn step_hint(step: Step, sel: &Selection, view: &GameView, assets: &AssetPac
     match step {
         Step::Market(None) => format!("{title}: choose a card in the market"),
         Step::Market(Some(k)) => format!("{title}: choose a {} card in the market", k.as_str()),
+        Step::Hero if valid_heroes(view, assets, sel).is_empty() => format!("{title}: every hero of yours has enemies on its tile"),
+        Step::Item if repair_prices(view, assets, sel).is_empty() => format!("{title}: none of your items needs repair"),
+        Step::Item if valid_items(view, assets, sel).is_empty() => format!("{title}: you cannot pay for any repair (see the cost on the items)"),
+        Step::Item => format!("{title}: choose a flashing item to repair"),
         Step::Hero => format!("{title}: choose one of your heroes (flashing banners)"),
         Step::Tile(TileTarget::MoveDestination, r) => format!("{title}: choose a tile up to {r} steps away"),
         Step::Tile(TileTarget::Ruin, _) if valid_tiles(view, sel, TileTarget::Ruin, 1).is_empty() => {
             format!("{title}: none of your heroes stands on an unexplored ruin")
         }
         Step::Tile(TileTarget::Ruin, _) => format!("{title}: choose the ruin to explore"),
-        Step::Tile(TileTarget::HeroTile, _) => format!("{title}: choose a tile where one of your heroes stands"),
+        Step::Tile(TileTarget::HeroTile, _) => format!("{title}: choose a tile where one of your heroes stands without enemies"),
         Step::Cards(pick) => {
             let (lo, hi) = card_pick_bounds(pick, view, sel);
             let n = sel.action.cards.len();
@@ -158,6 +181,7 @@ fn card_view(assets: &AssetPack, config_id: &str) -> Option<View> {
 fn step_view(step: Step) -> Option<View> {
     match step {
         Step::Market(_) => Some(View::Market),
+        Step::Item => Some(View::Heroes),
         Step::Hero | Step::Tile(..) => Some(View::Map),
         Step::Cards(CardPick::Destroy(_)) => Some(View::Deck),
         _ => None,
@@ -262,6 +286,18 @@ fn play_actions(
                 if !in_turn {
                     continue;
                 }
+                if let (Some(Step::Item), Some(sel)) = (step, play.sel.as_mut()) {
+                    match repair_prices(view, assets, sel).into_iter().find(|(i, _)| i == uid) {
+                        Some((_, price)) if affordable(view, &price) => sel.action.item = Some(*uid),
+                        Some((_, price)) => {
+                            toasts.write(Toast::invalid(format!("this repair costs {} in total", price.describe())));
+                        }
+                        None => {
+                            toasts.write(Toast::invalid("that item needs no repair, or cannot be repaired"));
+                        }
+                    }
+                    continue;
+                }
                 if play.sel.is_some() {
                     toasts.write(Toast::invalid("finish or cancel the card you are playing first"));
                     continue;
@@ -277,10 +313,10 @@ fn play_actions(
             }
             UiAction::Hero(id) => match (step, play.sel.as_mut()) {
                 (Some(Step::Hero), Some(sel)) => {
-                    if valid_heroes(view).contains(id) {
+                    if valid_heroes(view, assets, sel).contains(id) {
                         sel.action.hero = Some(*id);
                     } else {
-                        toasts.write(Toast::invalid("that is not one of your heroes"));
+                        toasts.write(Toast::invalid("choose one of your flashing heroes"));
                     }
                 }
                 _ => {
@@ -303,13 +339,13 @@ fn play_actions(
                         toasts.write(Toast::invalid(match kind {
                             TileTarget::Ruin => "one of your heroes must stand on an unexplored ruin".to_string(),
                             TileTarget::MoveDestination => format!("that tile is more than {reach} steps away"),
-                            TileTarget::HeroTile => "choose a tile where one of your heroes stands".to_string(),
+                            TileTarget::HeroTile => "choose a tile where one of your heroes stands without enemies".to_string(),
                         }));
                     }
                 }
                 (Some(Step::Hero), Some(sel)) => {
                     // Clicking a tile with exactly one of my heroes selects it.
-                    let valid = valid_heroes(view);
+                    let valid = valid_heroes(view, assets, sel);
                     let here: Vec<u64> = view.tiles.get(&c.key()).map(|t| t.heroes.iter().map(|h| h.id).filter(|id| valid.contains(id)).collect()).unwrap_or_default();
                     match here.as_slice() {
                         [one] => sel.action.hero = Some(*one),
@@ -414,7 +450,7 @@ fn update_highlights(play: Res<Play>, client: Res<Client>, battle: Res<crate::co
         next.selected_hero = sel.action.hero;
         next.selected_tile = sel.action.tile;
         match compute_step(sel, assets) {
-            Step::Hero => next.heroes = valid_heroes(view).into_iter().collect(),
+            Step::Hero => next.heroes = valid_heroes(view, assets, sel).into_iter().collect(),
             Step::Tile(kind, reach) => next.tiles = valid_tiles(view, sel, kind, reach).into_iter().collect(),
             _ => {}
         }

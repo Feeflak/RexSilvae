@@ -16,5 +16,11 @@ apply = { defense = 5 }
 retaliate = 2
 
 [Buy]
-wood = 5
+food = 2
+wood = 7
+metal = 1
+
+# Cost of mending it with a repair card.
+[Repair]
+wood = 2
 metal = 1

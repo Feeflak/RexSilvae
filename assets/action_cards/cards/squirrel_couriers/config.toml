@@ -11,10 +11,10 @@ faction = ""
 
 [Play]
 ap = 1
-food = 1
+food = 2
 
 [Effect]
 draw = 2
 
 [Buy]
-food = 3
+food = 5

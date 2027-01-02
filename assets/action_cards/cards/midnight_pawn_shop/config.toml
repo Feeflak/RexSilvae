@@ -1,6 +1,6 @@
 [Required]
 title = "Midnight Pawn Shop"
-description = "Sell any cards from your hand for 2× their market price in <salt>."
+description = "Sell any cards from your hand for their market price in <salt>."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#aeb6bf"
@@ -12,9 +12,10 @@ faction = "raccoons"
 
 [Play]
 ap = 1
+food = 1
 
 [Effect]
-faction_hook = "sell_hand_for_salt"
+sell_cards = { to = "salt", multiplier = 1 }
 
 [Buy]
-salt = 4
+salt = 7

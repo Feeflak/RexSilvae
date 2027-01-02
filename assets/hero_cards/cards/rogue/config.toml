@@ -29,5 +29,5 @@ apply = { oily = 2 }
 ignore_retaliation = true
 
 [Buy]
-food = 10
-wood = 4
+food = 14
+wood = 6

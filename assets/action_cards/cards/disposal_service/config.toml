@@ -12,9 +12,10 @@ faction = ""
 
 [Play]
 ap = 1
+wood = 1
 
 [Effect]
 destroy_from_deck = 1
 
 [Buy]
-wood = 2
+wood = 4

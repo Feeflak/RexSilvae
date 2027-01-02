@@ -14,4 +14,4 @@ target = "friend"
 reduce = { bleeding = 3 }
 
 [Buy]
-food = 2
+food = 3

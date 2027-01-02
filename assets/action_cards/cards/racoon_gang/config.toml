@@ -11,10 +11,11 @@ faction = ""
 
 [Play]
 ap = 1
+food = 2
 
 [Effect]
 steal = { ap = 1, salt = 3 }
 
 [Buy]
-salt = 5
-metal = 2
+salt = 8
+metal = 3

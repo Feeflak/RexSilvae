@@ -12,9 +12,10 @@ faction = ""
 
 [Play]
 ap = 1
+food = 2
 
 [Effect]
 explore = true
 
 [Buy]
-food = 2
+food = 4

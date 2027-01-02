@@ -11,9 +11,10 @@ faction = "raccoons"
 
 [Play]
 ap = 1
+food = 1
 
 [Effect]
 convert = { from = { salt = 5 }, to = { metal = 2 }, times = 2 }
 
 [Buy]
-salt = 6
+salt = 10

@@ -14,4 +14,4 @@ target = "friend"
 clear = ["infection"]
 
 [Buy]
-food = 2
+food = 3

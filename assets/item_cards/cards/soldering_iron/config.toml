@@ -22,5 +22,11 @@ target = "self"
 apply = { strength = 5 }
 
 [Buy]
-wood = 3
+food = 2
+wood = 4
+metal = 1
+
+# Cost of mending it with a repair card.
+[Repair]
+wood = 1
 metal = 1

@@ -5,16 +5,16 @@ tier = 1
 ilustration = "./ilustration.png"
 accent = "#1e8449"
 flavor = "Every root is listening."
-market = false
+market = true
 copies = 1
 faction = "zombie_fungus"
 
 [Play]
 ap = 1
-food = 1
+food = 2
 
 [Effect]
 draw = 2
 
 [Buy]
-food = 2
+food = 4

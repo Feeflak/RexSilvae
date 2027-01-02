@@ -8,6 +8,7 @@ ilustration = "./ilustration.png"
 [Palace]
 title = "The Hall of the People"
 ap = 1
+food = 1
 
 [Start]
 food = 7
@@ -17,7 +18,7 @@ wood = 4
 draw_per_round = 5
 
 [StartingDeck]
-cards = { march = 4, message_to_the_nation = 2, nationalist_rally = 1, nationalize_industry = 1, censor_the_press = 1, search_the_ruins = 1, trade_caravan = 2 }
+cards = { march = 4, message_to_the_nation = 2, nationalist_rally = 1, field_repairs = 2, search_the_ruins = 1, trade_caravan = 2 }
 
 [Hooks]
 military_clog = 1

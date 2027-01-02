@@ -1,0 +1,21 @@
+[Required]
+title = "Field Dressing"
+description = "<heal> one hero by 3 HP."
+tier = 1
+ilustration = "./ilustration.png"
+accent = "#5d8a4e"
+view = "map"
+flavor = "Bite down on this."
+market = true
+copies = 3
+faction = ""
+
+[Play]
+ap = 1
+food = 2
+
+[Effect]
+heal_hero = 3
+
+[Buy]
+food = 4

@@ -192,6 +192,11 @@ pub fn take_turn(s: &mut GameState, p: usize, a: &AssetPack) {
             for t in targeting::tile_targets(&s.tiles, p, TileTarget::Ruin, None, 1) {
                 options.push((9, PlayAction { tile: Some(t), ..base.clone() }));
             }
+        } else if let Some(discount) = &e.repair_item {
+            for (uid, _) in targeting::repair_targets(&s.tiles, p, &s.players[p].stash, discount, a) {
+                let worn = heroes.iter().filter_map(|(h, _)| s.hero(*h)?.item(uid)).any(|i| i.uses <= 2);
+                options.push((if worn { 10 } else { 1 }, PlayAction { item: Some(uid), ..base.clone() }));
+            }
         } else if e.targets().cards.is_none() && !e.targets().opponent {
             for (h, at) in &heroes {
                 let needs = e.targets();

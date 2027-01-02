@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::assets::TileTarget;
-use crate::types::{Hero, HexCoord, Side, Tile};
+use crate::assets::{AssetPack, EffectSpec, TileTarget};
+use crate::types::{Hero, HexCoord, ItemInstance, Resources, Side, Tile};
 
 pub type Tiles = BTreeMap<String, Tile>;
 
@@ -19,6 +19,26 @@ pub fn own_heroes(tiles: &Tiles, p: usize) -> Vec<(u64, HexCoord)> {
         tiles.values().flat_map(|t| t.heroes.iter().filter(|h| h.owner == Side::Player(p)).map(move |h| (h.id, t.coord))).collect();
     out.sort();
     out
+}
+
+/// Heroes of player `p` a card may be used on. Gathering needs a tile free of
+/// enemies.
+pub fn hero_targets(tiles: &Tiles, p: usize, effect: &EffectSpec) -> Vec<u64> {
+    let free = |c: HexCoord| tiles.get(&c.key()).is_some_and(|t| !t.has_hostile_to(Side::Player(p)));
+    own_heroes(tiles, p).into_iter().filter(|(_, c)| !effect.gather || free(*c)).map(|(h, _)| h).collect()
+}
+
+/// Worn or broken items of player `p`, carried or in the stash, that a card
+/// can mend, with what that costs.
+pub fn repair_targets(tiles: &Tiles, p: usize, stash: &[ItemInstance], discount: &Resources, assets: &AssetPack) -> Vec<(u64, Resources)> {
+    let carried = tiles.values().flat_map(|t| &t.heroes).filter(|h| h.owner == Side::Player(p)).flat_map(|h| &h.items);
+    carried
+        .chain(stash)
+        .filter_map(|i| {
+            let cfg = assets.item(&i.config_id).filter(|c| i.uses < c.required.uses)?;
+            Some((i.uid, cfg.repair_cost(discount)?))
+        })
+        .collect()
 }
 
 /// Tiles reachable within `steps` moves.
@@ -50,7 +70,7 @@ pub fn tile_targets(tiles: &Tiles, p: usize, kind: TileTarget, hero: Option<u64>
         TileTarget::Ruin => {
             tiles.values().filter(mine).filter(|t| t.ruin.as_ref().is_some_and(|r| !r.explored)).map(|t| t.coord).collect()
         }
-        TileTarget::HeroTile => tiles.values().filter(mine).map(|t| t.coord).collect(),
+        TileTarget::HeroTile => tiles.values().filter(mine).filter(|t| !t.has_hostile_to(Side::Player(p))).map(|t| t.coord).collect(),
     }
 }
 

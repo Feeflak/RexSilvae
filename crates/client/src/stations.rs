@@ -10,7 +10,7 @@ use crate::board::WorldLabel;
 use crate::camera::{CamRig, station_pos};
 use crate::cards::{BoardFace, hero_board};
 use crate::card3d::{Card3d, CardAssets, CardKey, CardTextures, GlowState, H, Spawn3d, W, pile_height};
-use crate::play::{Play, Step, affordable, can_equip, compute_step, valid_heroes};
+use crate::play::{Play, Step, affordable, can_equip, compute_step, valid_heroes, valid_items};
 use crate::theme::*;
 use crate::{Client, Screen, UiAction, View};
 
@@ -104,7 +104,7 @@ fn build_stations(
     let sel_sig = format!("{:?}|{:?}", step, play.sel.as_ref().map(|s| &s.action));
     let market_key = format!("{:?}|{:?}|{}|{res_sig}|{sel_sig}", view.market.hand, view.market.discard.last(), view.market.deck_count);
     let deck_key = format!("{:?}|{:?}|{:?}|{:?}|{sel_sig}", view.me.deck, view.me.discard.iter().map(|c| c.uid).collect::<Vec<_>>(), view.me.reserved.iter().map(|c| c.uid).collect::<Vec<_>>(), view.me.destroyed.len());
-    let heroes_key = format!("{:?}|{:?}|{:?}|{sel_sig}", view.tiles.values().map(|t| &t.heroes).collect::<Vec<_>>(), view.me.stash, play.equip);
+    let heroes_key = format!("{:?}|{:?}|{:?}|{res_sig}|{sel_sig}", view.tiles.values().map(|t| &t.heroes).collect::<Vec<_>>(), view.me.stash, play.equip);
     let new_keys = [market_key, deck_key, heroes_key];
     for (i, v) in [View::Market, View::Deck, View::Heroes].into_iter().enumerate() {
         if keys[i] == new_keys[i] {
@@ -246,9 +246,12 @@ fn deck(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, asse
 /// the list ends.
 fn heroes(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, assets: &AssetPack, play: &Play, step: Option<Step>, labels: &mut Labels) -> f32 {
     let valid: Vec<u64> = match step {
-        Some(Step::Hero) => valid_heroes(view),
+        Some(Step::Hero) => play.sel.as_ref().map(|s| valid_heroes(view, assets, s)).unwrap_or_default(),
         _ => vec![],
     };
+    // A repair card waiting for its item, or already aimed at one.
+    let repairs = if step == Some(Step::Item) { play.sel.as_ref().map(|s| valid_items(view, assets, s)).unwrap_or_default() } else { vec![] };
+    let selected = play.equip.or(play.sel.as_ref().and_then(|s| s.action.item));
     let me = Side::Player(view.for_player);
     let mut sides: Vec<Side> = vec![me];
     sides.extend(view.players.iter().filter(|p| p.id != view.for_player).map(|p| Side::Player(p.id)));
@@ -265,7 +268,13 @@ fn heroes(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
     let hover = hover_of_heroes(assets);
     let spacing = spread(view.me.stash.len(), 18.0, W * 1.12);
     for (i, item) in view.me.stash.iter().enumerate() {
-        let glow = if play.equip == Some(item.uid) { GlowState::Selected } else { GlowState::None };
+        let glow = if selected == Some(item.uid) {
+            GlowState::Selected
+        } else if repairs.contains(&item.uid) {
+            GlowState::Flash
+        } else {
+            GlowState::None
+        };
         let card = table_card(left + W / 2.0 + i as f32 * spacing, z, i as f32 * 0.004, hover, glow);
         sp.card(root, item_key(item), card, item.uses == 0, (UiAction::Item(item.uid),));
     }
@@ -283,7 +292,7 @@ fn heroes(root: &mut ChildSpawnerCommands, sp: &mut Spawn3d, view: &GameView, as
                 let look = PlateLook {
                     border: flash.then(|| sp.ca.glow_mat.clone()),
                     click: flash,
-                    items: (side == me).then_some(ItemLook { flash: vec![], selected: play.equip }),
+                    items: (side == me).then_some(ItemLook { flash: repairs.clone(), selected }),
                 };
                 let center = Vec3::new(x, 0.0, z + size.y / 2.0);
                 plate(root, sp, assets, BoardFace::new(view, assets, hero, &Effects::default()), hero, center, &quad, look);

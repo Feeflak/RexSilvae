@@ -12,10 +12,11 @@ faction = "cat_republic"
 
 [Play]
 ap = 1
+wood = 1
 
 [Effect]
 purge_clog = 3
 
 [Buy]
-food = 2
-wood = 2
+food = 4
+wood = 4

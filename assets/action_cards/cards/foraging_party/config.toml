@@ -12,9 +12,10 @@ view = "map"
 
 [Play]
 ap = 1
+food = 2
 
 [Effect]
 gather = true
 
 [Buy]
-food = 3
+food = 5

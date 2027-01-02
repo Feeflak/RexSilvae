@@ -1,6 +1,6 @@
 [Required]
 title = "March"
-description = "<move> one hero up to 2 tiles."
+description = "<move> one hero up to 1 tiles."
 tier = 1
 ilustration = "./ilustration.png"
 accent = "#5d8a4e"
@@ -12,9 +12,10 @@ faction = ""
 
 [Play]
 ap = 1
+food = 1
 
 [Effect]
-move = 2
+move = 1
 
 [Buy]
-food = 2
+food = 4

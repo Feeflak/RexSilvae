@@ -12,10 +12,11 @@ faction = "zombie_fungus"
 
 [Play]
 ap = 1
+food = 2
 
 [Effect]
 heal_hero = 4
 draw = 1
 
 [Buy]
-food = 2
+food = 4

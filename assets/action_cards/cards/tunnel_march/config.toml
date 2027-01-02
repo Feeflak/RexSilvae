@@ -1,6 +1,6 @@
 [Required]
 title = "Tunnel March"
-description = "<move> one hero up to 3 tiles."
+description = "<move> one hero up to 2 tiles."
 tier = 2
 ilustration = "./ilustration.png"
 accent = "#b7950b"
@@ -12,9 +12,10 @@ faction = "mole_guild"
 
 [Play]
 ap = 1
+food = 8
 
 [Effect]
-move = 3
+move = 2
 
 [Buy]
-food = 3
+food = 5

@@ -10,10 +10,10 @@ copies = 1
 faction = "cat_republic"
 
 [Play]
-food = 1
+food = 2
 
 [Effect]
 gain = { ap = 2 }
 
 [Buy]
-food = 3
+food = 5

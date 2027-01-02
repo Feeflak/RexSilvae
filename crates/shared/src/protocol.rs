@@ -8,7 +8,7 @@ use crate::assets::AssetPack;
 use crate::combat::Order;
 use crate::state::{GameView, TurnAction};
 
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 pub const DEFAULT_PORT: u16 = 7979;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

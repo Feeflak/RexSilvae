@@ -12,10 +12,11 @@ faction = "raccoons"
 
 [Play]
 ap = 1
-salt = 5
+food = 2
+salt = 6
 
 [Effect]
 recruit = { hero = "weasel_mercenary", count = 1 }
 
 [Buy]
-salt = 4
+salt = 7

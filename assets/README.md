@@ -13,7 +13,7 @@ Everything the game reads at runtime lives here. Add a folder with a
 | `events/<id>/` | what happens when a ruin is explored, 2+ `[[Option]]`s, by ruin `levels` |
 | `hero_cards/cards/<id>/` | hero classes and creatures: stats, modifiers, `[[Action]]`s, price |
 | `hero_cards/packs/<id>/` | groups of creatures; `coalition` has `[Scaling]` |
-| `item_cards/cards/<id>/` | items: slot, uses, classes, `[Bonus]`, `[[Action]]`s, price |
+| `item_cards/cards/<id>/` | items: slot, uses, classes, `[Bonus]`, `[[Action]]`s, price, `[Repair]` cost (leave out if it cannot be repaired) |
 | `action_cards/cards/<id>/` | action cards: `[Play]` cost, `[Effect]`, `[Buy]` market price |
 | `ui/config.toml` | presentation: card/hover sizes per view, camera, animation, notifications |
 | `ui/icons`, `ui/fonts` | icons and fonts |
@@ -50,7 +50,7 @@ Hero `[Modifiers]`: `resist = { effect = extra blank fields }`, `decay = { effec
 `move`, `explore`, `gather`, `add_node`, `gain`, `gain_per_hero`, `convert = {from, to, times}`,
 `draw`, `discard`, `boosters = {tier, count}`, `store_card`, `destroy_from_deck`,
 `buy_from_market = {kind = "action" | "item" | "hero" | "any", discount = {wood = 2}}`,
-`recruit = {hero, count}`, `heal_hero`, `repair_hero`, `sell_cards = {to, multiplier}`, `steal`,
+`recruit = {hero, count}`, `heal_hero`, `heal_all`, `repair_item = true` or `{discount = {wood = 2}}`, `sell_cards = {to, multiplier}`, `steal`,
 `purge_clog`, `destroy_itself`, `unplayable`, `faction_hook`. Unknown keys are refused at startup.
 
 Description text supports `<ap> <food> <wood> <metal> <steel> <salt> <discard> <draw> <move>
